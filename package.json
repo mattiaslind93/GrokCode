@@ -1,0 +1,59 @@
+{
+  "name": "grokcode",
+  "version": "0.2.0",
+  "description": "A Codex/Claude Code-style desktop coding agent powered by xAI Grok",
+  "private": true,
+  "type": "module",
+  "main": "dist/electron/main.cjs",
+  "scripts": {
+    "build:renderer": "vite build",
+    "build:main": "esbuild electron/main.ts --bundle --platform=node --format=cjs --outfile=dist/electron/main.cjs --external:electron --log-level=warning",
+    "build:preload": "esbuild electron/preload.ts --bundle --platform=node --format=cjs --outfile=dist/electron/preload.cjs --external:electron --log-level=warning",
+    "build": "npm run build:renderer && npm run build:main && npm run build:preload",
+    "start": "electron .",
+    "dev:renderer": "vite",
+    "dev": "cross-env GROK_DEV=1 concurrently -k \"vite\" \"npm:dev:electron\"",
+    "dev:electron": "cross-env GROK_DEV=1 node scripts/dev-electron.mjs",
+    "dist": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir",
+    "dist:signed": "npm run build && electron-builder",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cli-highlight": "^2.1.11",
+    "diff": "^7.0.0",
+    "dotenv": "^16.4.7",
+    "execa": "^9.5.2",
+    "globby": "^14.0.2",
+    "openai": "^4.77.0",
+    "zod": "^3.24.1",
+    "zod-to-json-schema": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/diff": "^7.0.0",
+    "@types/node": "^22.10.5",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "cross-env": "^7.0.3",
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7"
+  },
+  "build": {
+    "appId": "com.mattias.grokcode",
+    "productName": "GrokCode",
+    "files": ["dist/**/*", "node_modules/**/*"],
+    "directories": { "output": "release" },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "assets/grokcode-icon.icns",
+      "identity": null,
+      "target": [{ "target": "dir", "arch": ["arm64"] }]
+    }
+  }
+}

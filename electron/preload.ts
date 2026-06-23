@@ -1,0 +1,32 @@
+import { contextBridge, ipcRenderer } from "electron";
+
+const api = {
+  // request/response
+  bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
+  listProjects: () => ipcRenderer.invoke("projects:list"),
+  listSessions: (projectId: string) => ipcRenderer.invoke("sessions:list", projectId),
+  addProject: (path?: string) => ipcRenderer.invoke("projects:add", path),
+  openSession: (projectId: string, sessionId: string) =>
+    ipcRenderer.invoke("session:open", projectId, sessionId),
+  createSession: (projectId: string) => ipcRenderer.invoke("session:create", projectId),
+  setMode: (mode: "build" | "chat") => ipcRenderer.invoke("mode:set", mode),
+  toggleAutoApprove: () => ipcRenderer.invoke("autoApprove:toggle"),
+  setModel: (mode: "build" | "chat", id: string) =>
+    ipcRenderer.invoke("model:set", mode, id),
+  send: (text: string) => ipcRenderer.invoke("turn:send", text),
+  cancel: () => ipcRenderer.invoke("turn:cancel"),
+  compress: () => ipcRenderer.invoke("chat:compress"),
+  respondApproval: (id: string, decision: "yes" | "no" | "always") =>
+    ipcRenderer.invoke("approval:respond", id, decision),
+
+  // events (main -> renderer)
+  on: (channel: string, listener: (payload: any) => void) => {
+    const wrapped = (_e: unknown, payload: any) => listener(payload);
+    ipcRenderer.on(channel, wrapped);
+    return () => ipcRenderer.removeListener(channel, wrapped);
+  },
+};
+
+contextBridge.exposeInMainWorld("grok", api);
+
+export type GrokApi = typeof api;
