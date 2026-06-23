@@ -35,3 +35,13 @@ agentic coding loop backed by xAI's OpenAI-compatible API.
 - `npm run build` builds renderer, main, and preload bundles.
 - `npm run typecheck` runs TypeScript checks.
 - `bash scripts/install-macos-app.sh` builds and installs `~/Applications/GrokCode.app`.
+
+## Next Session
+
+- Add user-selectable reasoning levels so the user can make the model "think
+  harder" when needed.
+- Design the control so it works naturally with Build/Chat modes, persists per
+  session or project if that fits the existing state model, and is visible in the
+  top bar or composer without cluttering the minimal Grok-style UI.
+- Check xAI's current API parameters before implementation; model/reasoning
+  controls may change over time.
