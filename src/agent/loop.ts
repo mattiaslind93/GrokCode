@@ -33,6 +33,9 @@ export interface AgentCallbacks {
 }
 
 const MAX_STEPS = 50;
+// Hard cap on tool invocations per user turn — MAX_STEPS only bounds streaming
+// round-trips, but each can carry many tool calls, so cap the total too.
+const MAX_TOOL_CALLS = 150;
 
 function estimateTokens(messages: ChatMessage[]): number {
   let chars = 0;
@@ -120,8 +123,11 @@ export class Agent {
     if (memory === this.projectMemory) return;
     this.projectMemory = memory;
     this.resetSystem();
-    this.contextTokens = estimateTokens(this.history);
-    this.lastUsage = null;
+    // Keep the last exact API usage as the context proxy — the memory section
+    // is modest and the next turn re-measures it precisely. Without this, the
+    // post-turn memory sync would downgrade the "real tokens" readout to an
+    // estimate after every single turn.
+    if (this.lastUsage === null) this.contextTokens = estimateTokens(this.history);
   }
 
   /** Load a saved conversation (system message is regenerated). */
@@ -198,6 +204,7 @@ export class Agent {
     this.history.push({ role: "user", content: userInput });
     const tools = this.mode === "build" ? toolSchemas() : undefined;
     const ctx: ToolContext = { cwd: this.cwd, signal };
+    let totalToolCalls = 0;
 
     for (let step = 0; step < MAX_STEPS; step++) {
       if (signal.aborted) return;
@@ -234,9 +241,11 @@ export class Agent {
           }
           case "done":
             if (ev.usage) {
-              // The last request's usage best reflects the live context size.
-              this.contextTokens =
-                ev.usage.totalTokens || ev.usage.promptTokens + ev.usage.completionTokens;
+              // Context that carries to the next request = prompt + completion
+              // CONTENT. total_tokens also includes reasoning_tokens, which are
+              // billed but NOT re-sent, so using total would overcount the
+              // window and trigger auto-compact far too early.
+              this.contextTokens = ev.usage.promptTokens + ev.usage.completionTokens;
               this.lastUsage = ev.usage;
               cb.onUsage?.(ev.usage);
             }
@@ -252,6 +261,15 @@ export class Agent {
       });
 
       if (!toolCalls.length) return; // turn complete
+
+      totalToolCalls += toolCalls.length;
+      if (totalToolCalls > MAX_TOOL_CALLS) {
+        this.history.push({
+          role: "user",
+          content: `[stopped: exceeded ${MAX_TOOL_CALLS} tool calls in one turn]`,
+        });
+        return;
+      }
 
       // Execute each requested tool call in order.
       for (const call of toolCalls) {

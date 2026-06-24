@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { ContextInfo, Mode, ProjectMemoryInfo, TranscriptItem } from "./types.js";
 import { DiffView } from "./DiffView.js";
+import { Markdown } from "./Markdown.js";
 
 interface Props {
   projectName: string;
@@ -41,8 +42,11 @@ function ContextMeter({
   const left = Math.max(0, context.remaining ?? context.window - context.tokens);
   const color = pct >= 85 ? "var(--red)" : pct >= 65 ? "var(--yellow)" : "var(--accent)";
   const sourceLabel = context.source === "api" ? "exact" : "estimate";
-  const last = context.lastUsage
-    ? ` · last request: ${context.lastUsage.promptTokens.toLocaleString()} in + ${context.lastUsage.completionTokens.toLocaleString()} out`
+  const lu = context.lastUsage;
+  const last = lu
+    ? ` · last request: ${lu.promptTokens.toLocaleString()} in + ${lu.completionTokens.toLocaleString()} out` +
+      (lu.reasoningTokens ? ` (+${lu.reasoningTokens.toLocaleString()} reasoning)` : "") +
+      (lu.cachedTokens ? ` · ${lu.cachedTokens.toLocaleString()} cached` : "")
     : "";
   return (
     <div
@@ -107,6 +111,43 @@ function MemoryChip({
   );
 }
 
+function ReasoningBlock({ item }: { item: Extract<TranscriptItem, { kind: "reasoning" }> }) {
+  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  // Auto-expand while the model is actively thinking; collapse once it's done,
+  // unless the user has manually toggled it.
+  const open = userOpen ?? item.active;
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open || !item.active) return;
+    const raf = requestAnimationFrame(() => {
+      if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [item.text, open, item.active]);
+
+  const label = item.active
+    ? "Thinking…"
+    : item.tokens
+      ? `Thought · ${item.tokens.toLocaleString()} reasoning tokens`
+      : "Reasoning";
+
+  return (
+    <div className={`reasoning ${item.active ? "active" : ""}`}>
+      <button type="button" className="reasoning-head" onClick={() => setUserOpen(!open)}>
+        <span className="chev">{open ? "▾" : "▸"}</span>
+        {item.active && <span className="spinner sm" />}
+        <span className="reasoning-label">{label}</span>
+      </button>
+      {open && (
+        <div className="reasoning-body" ref={bodyRef}>
+          {item.text || "…"}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ToolBlock({ item }: { item: Extract<TranscriptItem, { kind: "tool" }> }) {
   const arg =
     (item.preview?.path && item.preview.kind === "diff" ? item.preview.path : "") ||
@@ -128,11 +169,38 @@ function ToolBlock({ item }: { item: Extract<TranscriptItem, { kind: "tool" }> }
   );
 }
 
+function ChatAvatar({ kind }: { kind: "user" | "ai" | "tool" }) {
+  if (kind === "user") {
+    return (
+      <div className="avatar user" role="img" aria-label="You">
+        <img src="./avatars/user-avatar.png" alt="" aria-hidden="true" />
+      </div>
+    );
+  }
+
+  if (kind === "ai") {
+    return (
+      <div className="avatar ai" role="img" aria-label="Grok">
+        <img src="./avatars/grok-avatar.png" alt="" aria-hidden="true" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="avatar tool-avatar" role="img" aria-label="Tool">
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <path className="avatar-tool-ring" d="M18 9.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Zm0 5.2a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6Z" />
+        <path className="avatar-tool-teeth" d="M18 5.8v4M18 26.2v4M5.8 18h4M26.2 18h4M9.4 9.4l2.8 2.8M23.8 23.8l2.8 2.8M26.6 9.4l-2.8 2.8M12.2 23.8l-2.8 2.8" />
+      </svg>
+    </div>
+  );
+}
+
 function Item({ item }: { item: TranscriptItem }) {
   if (item.kind === "user")
     return (
       <div className="msg">
-        <div className="avatar user">U</div>
+        <ChatAvatar kind="user" />
         <div className="msg-body">
           <div className="msg-role">You</div>
           <div className="msg-text">{item.text}</div>
@@ -142,19 +210,26 @@ function Item({ item }: { item: TranscriptItem }) {
   if (item.kind === "assistant")
     return (
       <div className="msg">
-        <div className="avatar ai">G</div>
+        <ChatAvatar kind="ai" />
         <div className="msg-body">
           <div className="msg-role">Grok</div>
-          <div className="msg-text">{item.text}</div>
+          <Markdown text={item.text} />
+        </div>
+      </div>
+    );
+  if (item.kind === "reasoning")
+    return (
+      <div className="msg">
+        <div className="avatar-spacer" />
+        <div className="msg-body">
+          <ReasoningBlock item={item} />
         </div>
       </div>
     );
   if (item.kind === "tool")
     return (
       <div className="msg">
-        <div className="avatar ai" style={{ background: "var(--bg-elev2)", color: "var(--accent)" }}>
-          ⚙
-        </div>
+        <ChatAvatar kind="tool" />
         <div className="msg-body">
           <ToolBlock item={item} />
         </div>
@@ -162,7 +237,7 @@ function Item({ item }: { item: TranscriptItem }) {
     );
   return (
     <div className="msg">
-      <div style={{ width: 26 }} />
+      <div className="avatar-spacer" />
       <div className="msg-body">
         <div className={`notice ${item.tone === "error" ? "error" : ""}`}>{item.text}</div>
       </div>
@@ -239,9 +314,9 @@ export function ChatArea({
           {streamingText && (
             <Item key="streaming" item={{ kind: "assistant", id: "streaming", text: streamingText }} />
           )}
-          {busy && !streamingText && (
+          {busy && !streamingText && !items.some((i) => i.kind === "reasoning" && i.active) && (
             <div className="msg">
-              <div className="avatar ai">G</div>
+              <ChatAvatar kind="ai" />
               <div className="msg-body">
                 <div className="spinner-row">
                   <span className="spinner" /> {thinking ? "thinking…" : "working…"}

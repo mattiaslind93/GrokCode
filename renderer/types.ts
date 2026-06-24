@@ -34,6 +34,8 @@ export interface TokenUsage {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  reasoningTokens?: number;
+  cachedTokens?: number;
   costInUsdTicks?: number;
 }
 
@@ -73,6 +75,7 @@ export interface Bootstrap {
 export type TranscriptItem =
   | { kind: "user"; id: string; text: string }
   | { kind: "assistant"; id: string; text: string }
+  | { kind: "reasoning"; id: string; text: string; active: boolean; tokens?: number }
   | {
       kind: "tool";
       id: string;

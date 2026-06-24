@@ -37,10 +37,18 @@ let abort: AbortController | null = null;
 let approvalSeq = 0;
 let isCompacting = false;
 let isUpdatingMemory = false;
+let isRunningTurn = false;
 const approvals = new Map<string, (d: "yes" | "no" | "always") => void>();
 
 function send(channel: string, payload?: unknown) {
   if (!win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+// Resolve any approval prompts still pending (e.g. on cancel / turn end) so the
+// agent loop and renderer never hang waiting for a response that won't come.
+function rejectPendingApprovals() {
+  for (const resolve of approvals.values()) resolve("no");
+  approvals.clear();
 }
 
 function contextPayload() {
@@ -223,7 +231,8 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
     };
   });
 
-  ipcMain.handle("mode:set", (_e, mode: "build" | "chat") => {
+  ipcMain.handle("mode:set", (_e, mode: unknown) => {
+    if (mode !== "build" && mode !== "chat") throw new Error("invalid mode");
     agent.setMode(mode);
     persistActive();
     return { mode: agent.getMode(), model: agent.getModel(), context: contextPayload() };
@@ -234,9 +243,12 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
     return gate.isAutoApprove();
   });
 
-  ipcMain.handle("model:set", (_e, mode: "build" | "chat", id: string) => {
-    if (mode === "build") config.buildModel = id;
-    else config.chatModel = id;
+  ipcMain.handle("model:set", (_e, mode: unknown, id: unknown) => {
+    if (mode !== "build" && mode !== "chat") throw new Error("invalid mode");
+    const clean = String(id ?? "").trim();
+    if (!clean || clean.length > 100 || /\s/.test(clean)) throw new Error("invalid model id");
+    if (mode === "build") config.buildModel = clean;
+    else config.chatModel = clean;
     return {
       buildModel: config.buildModel,
       chatModel: config.chatModel,
@@ -246,16 +258,25 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
   });
 
   ipcMain.handle("approval:respond", (_e, id: string, decision: "yes" | "no" | "always") => {
-    approvals.get(id)?.(decision);
+    const d = decision === "yes" || decision === "always" ? decision : "no";
+    approvals.get(id)?.(d);
     approvals.delete(id);
   });
 
   ipcMain.handle("turn:cancel", () => {
     abort?.abort();
+    rejectPendingApprovals();
   });
 
   ipcMain.handle("turn:send", async (_e, text: string) => {
     if (!activeSession) return;
+    // Serialize turns: never let a new turn mutate agent.history while a turn,
+    // compaction, or post-turn cleanup is still in flight.
+    if (isRunningTurn || isCompacting) {
+      send("turn:error", { message: "Busy — wait for the current task to finish." });
+      return;
+    }
+    isRunningTurn = true;
     abort = new AbortController();
     const cb: AgentCallbacks = {
       onText: (delta) => send("stream:text", { delta }),
@@ -277,8 +298,14 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
     } catch (err) {
       send("turn:error", { message: (err as Error).message });
     } finally {
-      persistActive();
+      rejectPendingApprovals();
+      try {
+        persistActive();
+      } catch (err) {
+        send("turn:error", { message: `Failed to save chat: ${(err as Error).message}` });
+      }
       abort = null;
+      isRunningTurn = false;
       send("turn:done", {
         projects: listProjects(),
         sessions: activeProject ? listSessions(activeProject.id) : [],

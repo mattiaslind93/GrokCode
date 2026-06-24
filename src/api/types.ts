@@ -34,5 +34,9 @@ export interface TokenUsage {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  /** Reasoning/thinking tokens — billed as output but NOT kept in context. */
+  reasoningTokens?: number;
+  /** Cached input tokens (subset of promptTokens, billed cheaper). */
+  cachedTokens?: number;
   costInUsdTicks?: number;
 }

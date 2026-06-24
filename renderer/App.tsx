@@ -70,6 +70,10 @@ export function App() {
 
   const streamRef = useRef("");
   const activeProjectRef = useRef<Project | null>(null);
+  // Reasoning ("thinking") capture for the in-flight step.
+  const reasoningIdRef = useRef<string | null>(null);
+  const reasoningTextRef = useRef("");
+  const lastReasoningIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     activeProjectRef.current = activeProject;
@@ -80,6 +84,19 @@ export function App() {
     if (t) setItems((prev) => [...prev, { kind: "assistant", id: nid(), text: t }]);
     streamRef.current = "";
     setStreamingText("");
+  }, []);
+
+  // Close the current reasoning block (the model moved on to output/tools).
+  const finalizeReasoning = useCallback(() => {
+    const id = reasoningIdRef.current;
+    if (id) {
+      setItems((prev) =>
+        prev.map((it) => (it.kind === "reasoning" && it.id === id ? { ...it, active: false } : it)),
+      );
+      lastReasoningIdRef.current = id;
+    }
+    reasoningIdRef.current = null;
+    reasoningTextRef.current = "";
   }, []);
 
   // Initial bootstrap + event wiring.
@@ -103,14 +120,32 @@ export function App() {
     const on = window.grok.on;
     unsub.push(
       on("stream:text", ({ delta }) => {
+        finalizeReasoning();
         setThinking(false);
         streamRef.current += delta;
         setStreamingText(streamRef.current);
       }),
     );
-    unsub.push(on("stream:reasoning", () => setThinking(true)));
+    unsub.push(
+      on("stream:reasoning", ({ delta }) => {
+        setThinking(false);
+        if (!reasoningIdRef.current) {
+          const id = nid();
+          reasoningIdRef.current = id;
+          reasoningTextRef.current = "";
+          setItems((prev) => [...prev, { kind: "reasoning", id, text: "", active: true }]);
+        }
+        reasoningTextRef.current += delta;
+        const id = reasoningIdRef.current;
+        const text = reasoningTextRef.current;
+        setItems((prev) =>
+          prev.map((it) => (it.kind === "reasoning" && it.id === id ? { ...it, text } : it)),
+        );
+      }),
+    );
     unsub.push(
       on("tool:start", ({ id, name, preview }) => {
+        finalizeReasoning();
         finalizeStreaming();
         setItems((prev) => [
           ...prev,
@@ -137,6 +172,7 @@ export function App() {
     );
     unsub.push(
       on("turn:done", ({ projects: ps, sessions: ss, context: ctx }) => {
+        finalizeReasoning();
         finalizeStreaming();
         setThinking(false);
         setBusy(false);
@@ -145,7 +181,21 @@ export function App() {
         if (ctx) setContext(ctx);
       }),
     );
-    unsub.push(on("usage", ({ context: ctx }) => ctx && setContext(ctx)));
+    unsub.push(
+      on("usage", ({ usage, context: ctx }) => {
+        if (ctx) setContext(ctx);
+        // Label the just-finished reasoning block with its real token count.
+        const rid = lastReasoningIdRef.current;
+        const rt = usage?.reasoningTokens;
+        if (rid && rt) {
+          setItems((prev) =>
+            prev.map((it) =>
+              it.kind === "reasoning" && it.id === rid ? { ...it, tokens: rt } : it,
+            ),
+          );
+        }
+      }),
+    );
     unsub.push(on("memory:start", () => setMemoryStatus("updating")));
     unsub.push(
       on("memory:updated", ({ memory, context: ctx }) => {
@@ -236,6 +286,9 @@ export function App() {
       }
       streamRef.current = "";
       setStreamingText("");
+      reasoningIdRef.current = null;
+      reasoningTextRef.current = "";
+      lastReasoningIdRef.current = null;
       setItems(messagesToItems(session.messages));
     },
     [],

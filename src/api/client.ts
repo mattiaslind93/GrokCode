@@ -13,6 +13,8 @@ type UsagePayload = {
   input_tokens?: number;
   output_tokens?: number;
   cost_in_usd_ticks?: number;
+  prompt_tokens_details?: { cached_tokens?: number };
+  completion_tokens_details?: { reasoning_tokens?: number };
 };
 
 /**
@@ -37,6 +39,8 @@ export class GrokClient {
       promptTokens,
       completionTokens,
       totalTokens,
+      reasoningTokens: usage.completion_tokens_details?.reasoning_tokens,
+      cachedTokens: usage.prompt_tokens_details?.cached_tokens,
       costInUsdTicks: usage.cost_in_usd_ticks,
     };
   }
@@ -97,6 +101,7 @@ export class GrokClient {
     // Track which tool-call indices we've already announced so we can emit a
     // single tool_call_start per call.
     const started = new Set<number>();
+    let usageEmitted = false;
 
     for await (const chunk of stream) {
       const choice = chunk.choices[0];
@@ -138,14 +143,16 @@ export class GrokClient {
           }
         }
         if (choice.finish_reason) {
+          if (chunk.usage) usageEmitted = true;
           yield {
             type: "done",
             finishReason: choice.finish_reason,
             usage: chunk.usage ? this.normalizeUsage(chunk.usage as UsagePayload) : undefined,
           };
         }
-      } else if (chunk.usage) {
-        // Final usage-only chunk (when include_usage is set).
+      } else if (chunk.usage && !usageEmitted) {
+        // Final usage-only chunk (when include_usage is set) — emit once.
+        usageEmitted = true;
         yield {
           type: "done",
           finishReason: null,

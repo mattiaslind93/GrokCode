@@ -19,8 +19,12 @@ const api = {
   respondApproval: (id: string, decision: "yes" | "no" | "always") =>
     ipcRenderer.invoke("approval:respond", id, decision),
 
-  // events (main -> renderer)
+  // events (main -> renderer) — restricted to known channel prefixes.
   on: (channel: string, listener: (payload: any) => void) => {
+    const allowed = ["stream:", "tool:", "approval:", "turn:", "usage", "memory:", "compact:", "session:"];
+    if (!allowed.some((p) => channel === p || channel.startsWith(p))) {
+      throw new Error(`channel not allowed: ${channel}`);
+    }
     const wrapped = (_e: unknown, payload: any) => listener(payload);
     ipcRenderer.on(channel, wrapped);
     return () => ipcRenderer.removeListener(channel, wrapped);
