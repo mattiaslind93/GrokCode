@@ -1,5 +1,6 @@
 import { zodToJsonSchema } from "zod-to-json-schema";
 import type { ChatCompletionTool } from "openai/resources/chat/completions";
+import type { FunctionTool } from "openai/resources/responses/responses";
 import type { Tool } from "./types.js";
 import { readFileTool } from "./readFile.js";
 import { writeFileTool } from "./writeFile.js";
@@ -43,6 +44,24 @@ export function toolSchemas(): ChatCompletionTool[] {
         description: tool.description,
         parameters: json,
       },
+    };
+  });
+}
+
+/** Build the xAI/OpenAI Responses API function-tool shape. */
+export function responseToolSchemas(): FunctionTool[] {
+  return ALL_TOOLS.map((tool) => {
+    const json = zodToJsonSchema(tool.schema, { target: "openAi" }) as Record<
+      string,
+      unknown
+    >;
+    delete json.$schema;
+    return {
+      type: "function",
+      name: tool.name,
+      description: tool.description,
+      parameters: json,
+      strict: false,
     };
   });
 }

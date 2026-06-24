@@ -7,6 +7,8 @@ import type {
   PendingApproval,
   Project,
   ProjectMemoryInfo,
+  ReasoningCapability,
+  ReasoningEffort,
   Session,
   TranscriptItem,
 } from "./types.js";
@@ -55,6 +57,13 @@ export function App() {
   const [mode, setMode] = useState<Mode>("build");
   const [model, setModel] = useState("");
   const [autoApprove, setAutoApprove] = useState(false);
+  const [buildReasoning, setBuildReasoning] = useState<ReasoningEffort>("low");
+  const [chatReasoning, setChatReasoning] = useState<ReasoningEffort>("low");
+  const [buildReasoningCapability, setBuildReasoningCapability] =
+    useState<ReasoningCapability>("fixed");
+  const [chatReasoningCapability, setChatReasoningCapability] =
+    useState<ReasoningCapability>("configurable");
+  const [webSearchEnabled, setWebSearchEnabled] = useState(true);
 
   const [items, setItems] = useState<TranscriptItem[]>([]);
   const [streamingText, setStreamingText] = useState("");
@@ -111,6 +120,11 @@ export function App() {
       setMode(b.mode);
       setModel(b.model);
       setAutoApprove(b.autoApprove);
+      setBuildReasoning(b.buildReasoning);
+      setChatReasoning(b.chatReasoning);
+      setBuildReasoningCapability(b.buildReasoningCapability);
+      setChatReasoningCapability(b.chatReasoningCapability);
+      setWebSearchEnabled(b.webSearchEnabled);
       setContext(b.context);
       setProjectMemory(b.memory);
       setMemoryStatus(b.memory?.summary ? "synced" : "empty");
@@ -144,12 +158,12 @@ export function App() {
       }),
     );
     unsub.push(
-      on("tool:start", ({ id, name, preview }) => {
+      on("tool:start", ({ id, name, preview, summary }) => {
         finalizeReasoning();
         finalizeStreaming();
         setItems((prev) => [
           ...prev,
-          { kind: "tool", id, name, summary: "", status: "running", preview },
+          { kind: "tool", id, name, summary: summary ?? "", status: "running", preview },
         ]);
       }),
     );
@@ -367,6 +381,17 @@ export function App() {
     setContext(r.context);
   }, []);
 
+  const changeReasoning = useCallback(async (effort: ReasoningEffort) => {
+    const r = await window.grok.setReasoning(mode, effort);
+    setModel(r.model);
+    setBuildReasoning(r.buildReasoning);
+    setChatReasoning(r.chatReasoning);
+    setBuildReasoningCapability(r.buildReasoningCapability);
+    setChatReasoningCapability(r.chatReasoningCapability);
+    setWebSearchEnabled(r.webSearchEnabled);
+    setContext(r.context);
+  }, [mode]);
+
   const toggleApprove = useCallback(async () => {
     const on = await window.grok.toggleAutoApprove();
     setAutoApprove(on);
@@ -426,6 +451,11 @@ export function App() {
         chatTitle={activeSession.title}
         mode={mode}
         model={model}
+        reasoning={mode === "build" ? buildReasoning : chatReasoning}
+        reasoningCapability={
+          mode === "build" ? buildReasoningCapability : chatReasoningCapability
+        }
+        webSearchEnabled={webSearchEnabled}
         items={items}
         streamingText={streamingText}
         thinking={thinking}
@@ -437,6 +467,7 @@ export function App() {
         onSend={send}
         onCancel={cancel}
         onSetMode={changeMode}
+        onSetReasoning={changeReasoning}
         onCompress={compress}
       />
       {pending && <ApprovalModal pending={pending} onDecision={onDecision} />}

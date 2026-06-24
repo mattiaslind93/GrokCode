@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { clipboard, contextBridge, ipcRenderer } from "electron";
 
 const api = {
   // request/response
@@ -13,9 +13,14 @@ const api = {
   toggleAutoApprove: () => ipcRenderer.invoke("autoApprove:toggle"),
   setModel: (mode: "build" | "chat", id: string) =>
     ipcRenderer.invoke("model:set", mode, id),
+  setReasoning: (mode: "build" | "chat", effort: string) =>
+    ipcRenderer.invoke("reasoning:set", mode, effort),
   send: (text: string) => ipcRenderer.invoke("turn:send", text),
   cancel: () => ipcRenderer.invoke("turn:cancel"),
   compress: () => ipcRenderer.invoke("chat:compress"),
+  copyText: async (text: string) => {
+    clipboard.writeText(String(text ?? ""));
+  },
   respondApproval: (id: string, decision: "yes" | "no" | "always") =>
     ipcRenderer.invoke("approval:respond", id, decision),
 

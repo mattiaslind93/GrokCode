@@ -1,8 +1,14 @@
 import type { GrokClient } from "../api/client.js";
-import type { ChatMessage, ToolCall, TokenUsage } from "../api/types.js";
-import { contextWindowFor, type Config } from "../config.js";
+import type { ChatMessage, ServerToolName, ToolCall, TokenUsage } from "../api/types.js";
+import {
+  contextWindowFor,
+  reasoningCapabilityFor,
+  type Config,
+  type ReasoningCapability,
+  type ReasoningEffort,
+} from "../config.js";
 import type { PermissionGate } from "../permissions/gate.js";
-import { getTool, toolSchemas } from "../tools/registry.js";
+import { getTool, responseToolSchemas } from "../tools/registry.js";
 import type { ApprovalPreview, ToolContext } from "../tools/types.js";
 import { buildSystemPrompt } from "./systemPrompt.js";
 import type { Mode } from "./modes.js";
@@ -21,6 +27,13 @@ export interface AgentCallbacks {
   onToolResult: (
     id: string,
     name: string,
+    summary: string,
+    isError: boolean,
+  ) => void;
+  onServerToolStart?: (id: string, name: ServerToolName, summary?: string) => void;
+  onServerToolResult?: (
+    id: string,
+    name: ServerToolName,
     summary: string,
     isError: boolean,
   ) => void;
@@ -77,6 +90,24 @@ export class Agent {
 
   getModel(): string {
     return this.mode === "build" ? this.config.buildModel : this.config.chatModel;
+  }
+
+  getReasoningEffort(mode = this.mode): ReasoningEffort {
+    return mode === "build" ? this.config.buildReasoning : this.config.chatReasoning;
+  }
+
+  setReasoningEffort(mode: Mode, effort: ReasoningEffort): void {
+    if (mode === "build") this.config.buildReasoning = effort;
+    else this.config.chatReasoning = effort;
+  }
+
+  getReasoningCapability(mode = this.mode): ReasoningCapability {
+    const model = mode === "build" ? this.config.buildModel : this.config.chatModel;
+    return reasoningCapabilityFor(model);
+  }
+
+  usesMultiAgent(mode = this.mode): boolean {
+    return this.getReasoningCapability(mode) === "multi-agent";
   }
 
   clear(): void {
@@ -202,7 +233,7 @@ export class Agent {
     signal: AbortSignal,
   ): Promise<void> {
     this.history.push({ role: "user", content: userInput });
-    const tools = this.mode === "build" ? toolSchemas() : undefined;
+    const tools = this.mode === "build" ? responseToolSchemas() : undefined;
     const ctx: ToolContext = { cwd: this.cwd, signal };
     let totalToolCalls = 0;
 
@@ -217,6 +248,11 @@ export class Agent {
         this.history,
         tools,
         signal,
+        {
+          useResponsesApi: true,
+          enableWebSearch: true,
+          reasoningEffort: this.getReasoningEffort(),
+        },
       )) {
         if (signal.aborted) return;
         switch (ev.type) {
@@ -226,6 +262,17 @@ export class Agent {
             break;
           case "reasoning":
             cb.onReasoning?.(ev.delta);
+            break;
+          case "server_tool_start":
+            cb.onServerToolStart?.(ev.id, ev.name, ev.summary);
+            break;
+          case "server_tool_done":
+            cb.onServerToolResult?.(
+              ev.id,
+              ev.name,
+              ev.summary ?? `${ev.name} complete`,
+              ev.isError ?? false,
+            );
             break;
           case "tool_call_start":
             toolCallsAcc.set(ev.index, {

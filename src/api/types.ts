@@ -22,10 +22,14 @@ export interface ChatMessage {
   name?: string;
 }
 
+export type ServerToolName = "web_search" | "multi_agent";
+
 /** Events yielded by the streaming chat generator. */
 export type StreamEvent =
   | { type: "text"; delta: string }
   | { type: "reasoning"; delta: string }
+  | { type: "server_tool_start"; id: string; name: ServerToolName; summary?: string }
+  | { type: "server_tool_done"; id: string; name: ServerToolName; summary?: string; isError?: boolean }
   | { type: "tool_call_start"; index: number; id: string; name: string }
   | { type: "tool_call_delta"; index: number; argsDelta: string }
   | { type: "done"; finishReason: string | null; usage?: TokenUsage };

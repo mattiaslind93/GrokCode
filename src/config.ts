@@ -14,6 +14,30 @@ export const XAI_BASE_URL = "https://api.x.ai/v1";
 export const DEFAULT_BUILD_MODEL = "grok-build-0.1";
 export const DEFAULT_CHAT_MODEL = "grok-4.3";
 
+export const REASONING_EFFORTS = ["none", "low", "medium", "high", "xhigh"] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+export type ReasoningCapability = "configurable" | "fixed" | "multi-agent" | "none";
+
+export function reasoningCapabilityFor(model: string): ReasoningCapability {
+  const id = model.toLowerCase();
+  if (id.includes("multi-agent")) return "multi-agent";
+  if (id.includes("non-reasoning")) return "none";
+  if (id === "grok-4.3" || id.includes("grok-4.3") || id.includes("grok-4.20")) {
+    return "configurable";
+  }
+  if (id.includes("build") || id.includes("code")) return "fixed";
+  return "fixed";
+}
+
+export function isReasoningEffort(value: unknown): value is ReasoningEffort {
+  return typeof value === "string" && REASONING_EFFORTS.includes(value as ReasoningEffort);
+}
+
+export function normalizeReasoningEffort(value: unknown): ReasoningEffort {
+  return isReasoningEffort(value) ? value : "low";
+}
+
 /** Context window (in tokens) for a given model id. */
 export function contextWindowFor(model: string): number {
   if (model.includes("build")) return 256_000; // grok-build-0.1
@@ -26,6 +50,8 @@ export interface Config {
   baseUrl: string;
   buildModel: string;
   chatModel: string;
+  buildReasoning: ReasoningEffort;
+  chatReasoning: ReasoningEffort;
   /** Start in chat mode instead of build/agent mode. */
   startInChat: boolean;
   /** Auto-approve all tool calls (set via --yolo or /approve). */
@@ -37,6 +63,8 @@ interface FileConfig {
   baseUrl?: string;
   buildModel?: string;
   chatModel?: string;
+  buildReasoning?: ReasoningEffort;
+  chatReasoning?: ReasoningEffort;
 }
 
 function loadDotenvFiles(): void {
@@ -84,6 +112,12 @@ export function loadConfig(flags: CliFlags = {}): Config {
       DEFAULT_BUILD_MODEL,
     chatModel:
       process.env.GROKCODE_CHAT_MODEL ?? file.chatModel ?? DEFAULT_CHAT_MODEL,
+    buildReasoning: normalizeReasoningEffort(
+      process.env.GROKCODE_BUILD_REASONING ?? file.buildReasoning,
+    ),
+    chatReasoning: normalizeReasoningEffort(
+      process.env.GROKCODE_CHAT_REASONING ?? file.chatReasoning,
+    ),
     startInChat: flags.chat ?? false,
     autoApprove: flags.yolo ?? false,
   };

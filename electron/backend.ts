@@ -1,5 +1,11 @@
 import { ipcMain, dialog, type BrowserWindow } from "electron";
-import { loadConfig, type Config } from "../src/config.js";
+import {
+  isReasoningEffort,
+  loadConfig,
+  reasoningCapabilityFor,
+  type Config,
+  type ReasoningEffort,
+} from "../src/config.js";
 import { GrokClient } from "../src/api/client.js";
 import { PermissionGate } from "../src/permissions/gate.js";
 import { Agent, type AgentCallbacks } from "../src/agent/loop.js";
@@ -61,6 +67,16 @@ function contextPayload() {
     remaining: Math.max(0, window - tokens),
     lastUsage: agent.getLastUsage(),
     source: agent.hasExactContextUsage() ? "api" : "estimate",
+  };
+}
+
+function modelSettingsPayload() {
+  return {
+    buildReasoning: config.buildReasoning,
+    chatReasoning: config.chatReasoning,
+    buildReasoningCapability: reasoningCapabilityFor(config.buildModel),
+    chatReasoningCapability: reasoningCapabilityFor(config.chatModel),
+    webSearchEnabled: true,
   };
 }
 
@@ -168,6 +184,7 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
       autoApprove: gate.isAutoApprove(),
       buildModel: config.buildModel,
       chatModel: config.chatModel,
+      ...modelSettingsPayload(),
       context: contextPayload(),
       memory: memoryPayload(),
     };
@@ -253,6 +270,18 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
       buildModel: config.buildModel,
       chatModel: config.chatModel,
       model: agent.getModel(),
+      ...modelSettingsPayload(),
+      context: contextPayload(),
+    };
+  });
+
+  ipcMain.handle("reasoning:set", (_e, mode: unknown, effort: unknown) => {
+    if (mode !== "build" && mode !== "chat") throw new Error("invalid mode");
+    if (!isReasoningEffort(effort)) throw new Error("invalid reasoning effort");
+    agent.setReasoningEffort(mode, effort as ReasoningEffort);
+    return {
+      model: agent.getModel(),
+      ...modelSettingsPayload(),
       context: contextPayload(),
     };
   });
@@ -285,6 +314,10 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
         send("tool:start", { id, name, args, preview }),
       onToolResult: (id, name, summary, isError) =>
         send("tool:result", { id, name, summary, isError }),
+      onServerToolStart: (id, name, summary) =>
+        send("tool:start", { id, name, args: {}, preview: { kind: "none" }, summary }),
+      onServerToolResult: (id, name, summary, isError) =>
+        send("tool:result", { id, name, summary, isError }),
       requestApproval: (name, preview: ApprovalPreview) =>
         new Promise((resolve) => {
           const id = `ap${approvalSeq++}`;
@@ -293,9 +326,35 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
         }),
       onUsage: (usage) => send("usage", { usage, context: contextPayload() }),
     };
+    const multiAgentId = `srv_multi_${Date.now()}`;
     try {
+      if (agent.usesMultiAgent()) {
+        send("tool:start", {
+          id: multiAgentId,
+          name: "multi_agent",
+          args: {},
+          preview: { kind: "none" },
+          summary: "Multiple Grok agents active…",
+        });
+      }
       await agent.run(text, cb, abort.signal);
+      if (agent.usesMultiAgent()) {
+        send("tool:result", {
+          id: multiAgentId,
+          name: "multi_agent",
+          summary: "Multi-agent pass complete",
+          isError: false,
+        });
+      }
     } catch (err) {
+      if (agent.usesMultiAgent()) {
+        send("tool:result", {
+          id: multiAgentId,
+          name: "multi_agent",
+          summary: "Multi-agent pass stopped",
+          isError: true,
+        });
+      }
       send("turn:error", { message: (err as Error).message });
     } finally {
       rejectPendingApprovals();

@@ -1,4 +1,6 @@
 export type Mode = "build" | "chat";
+export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh";
+export type ReasoningCapability = "configurable" | "fixed" | "multi-agent" | "none";
 
 export interface Project {
   id: string;
@@ -68,6 +70,11 @@ export interface Bootstrap {
   autoApprove: boolean;
   buildModel: string;
   chatModel: string;
+  buildReasoning: ReasoningEffort;
+  chatReasoning: ReasoningEffort;
+  buildReasoningCapability: ReasoningCapability;
+  chatReasoningCapability: ReasoningCapability;
+  webSearchEnabled: boolean;
   context: ContextInfo;
   memory: ProjectMemoryInfo | null;
 }
@@ -131,10 +138,33 @@ export interface GrokApi {
   setModel: (
     mode: Mode,
     id: string,
-  ) => Promise<{ buildModel: string; chatModel: string; model: string; context: ContextInfo }>;
+  ) => Promise<{
+    buildModel: string;
+    chatModel: string;
+    model: string;
+    buildReasoning: ReasoningEffort;
+    chatReasoning: ReasoningEffort;
+    buildReasoningCapability: ReasoningCapability;
+    chatReasoningCapability: ReasoningCapability;
+    webSearchEnabled: boolean;
+    context: ContextInfo;
+  }>;
+  setReasoning: (
+    mode: Mode,
+    effort: ReasoningEffort,
+  ) => Promise<{
+    model: string;
+    buildReasoning: ReasoningEffort;
+    chatReasoning: ReasoningEffort;
+    buildReasoningCapability: ReasoningCapability;
+    chatReasoningCapability: ReasoningCapability;
+    webSearchEnabled: boolean;
+    context: ContextInfo;
+  }>;
   send: (text: string) => Promise<void>;
   cancel: () => Promise<void>;
   compress: () => Promise<void>;
+  copyText: (text: string) => Promise<void>;
   respondApproval: (id: string, decision: "yes" | "no" | "always") => Promise<void>;
   on: (channel: string, listener: (payload: any) => void) => () => void;
 }
