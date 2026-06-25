@@ -5,6 +5,7 @@ import type {
   ContextInfo,
   Mode,
   PendingApproval,
+  PlanStep,
   Project,
   ProjectMemoryInfo,
   ReasoningCapability,
@@ -14,6 +15,7 @@ import type {
 } from "./types.js";
 import { Sidebar } from "./Sidebar.js";
 import { ChatArea } from "./ChatArea.js";
+import { PlanSidebar } from "./PlanSidebar.js";
 import { ApprovalModal } from "./ApprovalModal.js";
 
 let seq = 0;
@@ -76,6 +78,7 @@ export function App() {
   const [memoryStatus, setMemoryStatus] = useState<"empty" | "synced" | "updating" | "error">(
     "empty",
   );
+  const [plan, setPlan] = useState<PlanStep[]>([]);
 
   const streamRef = useRef("");
   const activeProjectRef = useRef<Project | null>(null);
@@ -128,6 +131,7 @@ export function App() {
       setContext(b.context);
       setProjectMemory(b.memory);
       setMemoryStatus(b.memory?.summary ? "synced" : "empty");
+      setPlan(b.plan ?? []);
       setItems(messagesToItems(b.session.messages));
     });
 
@@ -185,7 +189,7 @@ export function App() {
       ),
     );
     unsub.push(
-      on("turn:done", ({ projects: ps, sessions: ss, context: ctx }) => {
+      on("turn:done", ({ projects: ps, sessions: ss, context: ctx, plan: pl }) => {
         finalizeReasoning();
         finalizeStreaming();
         setThinking(false);
@@ -193,8 +197,10 @@ export function App() {
         if (ps) setProjects(ps);
         if (ss) setSessions(ss);
         if (ctx) setContext(ctx);
+        if (pl) setPlan(pl);
       }),
     );
+    unsub.push(on("plan:update", ({ plan: pl }) => pl && setPlan(pl)));
     unsub.push(
       on("usage", ({ usage, context: ctx }) => {
         if (ctx) setContext(ctx);
@@ -287,6 +293,7 @@ export function App() {
       sess?: Session[],
       ctx?: ContextInfo,
       memory?: ProjectMemoryInfo | null,
+      planSteps?: PlanStep[],
     ) => {
       setActiveProject(project);
       setActiveSession(session);
@@ -298,6 +305,7 @@ export function App() {
         setProjectMemory(memory);
         setMemoryStatus(memory?.summary ? "synced" : "empty");
       }
+      setPlan(planSteps ?? session.plan ?? []);
       streamRef.current = "";
       setStreamingText("");
       reasoningIdRef.current = null;
@@ -316,10 +324,10 @@ export function App() {
       // open the project's most recent (or a fresh) session
       if (ss[0]) {
         const r = await window.grok.openSession(p.id, ss[0].id);
-        if (r) loadInto(r.project, r.session, r.projects, r.sessions, r.context, r.memory);
+        if (r) loadInto(r.project, r.session, r.projects, r.sessions, r.context, r.memory, r.plan);
       } else {
         const r = await window.grok.createSession(p.id);
-        if (r) loadInto(r.project, r.session, undefined, r.sessions, r.context, r.memory);
+        if (r) loadInto(r.project, r.session, undefined, r.sessions, r.context, r.memory, r.plan);
       }
     },
     [activeProject?.id, loadInto],
@@ -329,7 +337,7 @@ export function App() {
     async (s: Session) => {
       if (s.id === activeSession?.id || !activeProject) return;
       const r = await window.grok.openSession(activeProject.id, s.id);
-      if (r) loadInto(r.project, r.session, r.projects, r.sessions, r.context, r.memory);
+      if (r) loadInto(r.project, r.session, r.projects, r.sessions, r.context, r.memory, r.plan);
     },
     [activeSession?.id, activeProject, loadInto],
   );
@@ -337,12 +345,12 @@ export function App() {
   const newChat = useCallback(async () => {
     if (!activeProject) return;
     const r = await window.grok.createSession(activeProject.id);
-    if (r) loadInto(r.project, r.session, undefined, r.sessions, r.context, r.memory);
+    if (r) loadInto(r.project, r.session, undefined, r.sessions, r.context, r.memory, r.plan);
   }, [activeProject, loadInto]);
 
   const addProject = useCallback(async () => {
     const r = await window.grok.addProject();
-    if (r) loadInto(r.project, r.session, r.projects, r.sessions, r.context, r.memory);
+    if (r) loadInto(r.project, r.session, r.projects, r.sessions, r.context, r.memory, r.plan);
   }, [loadInto]);
 
   const compress = useCallback(() => {
@@ -381,8 +389,23 @@ export function App() {
     setContext(r.context);
   }, []);
 
+  // Approve the plan from plan mode: switch to build and execute it.
+  const approvePlan = useCallback(async () => {
+    if (busy) return;
+    const r = await window.grok.setMode("build");
+    setMode(r.mode);
+    setModel(r.model);
+    setContext(r.context);
+    send(
+      "The plan is approved. Implement it now, marking each step in_progress and then done in the checklist as you complete it.",
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+
   const changeReasoning = useCallback(async (effort: ReasoningEffort) => {
-    const r = await window.grok.setReasoning(mode, effort);
+    // Plan mode shares the build model's reasoning setting.
+    const target: Mode = mode === "chat" ? "chat" : "build";
+    const r = await window.grok.setReasoning(target, effort);
     setModel(r.model);
     setBuildReasoning(r.buildReasoning);
     setChatReasoning(r.chatReasoning);
@@ -451,9 +474,9 @@ export function App() {
         chatTitle={activeSession.title}
         mode={mode}
         model={model}
-        reasoning={mode === "build" ? buildReasoning : chatReasoning}
+        reasoning={mode === "chat" ? chatReasoning : buildReasoning}
         reasoningCapability={
-          mode === "build" ? buildReasoningCapability : chatReasoningCapability
+          mode === "chat" ? chatReasoningCapability : buildReasoningCapability
         }
         webSearchEnabled={webSearchEnabled}
         items={items}
@@ -470,6 +493,9 @@ export function App() {
         onSetReasoning={changeReasoning}
         onCompress={compress}
       />
+      {(mode === "plan" || plan.length > 0) && (
+        <PlanSidebar plan={plan} mode={mode} busy={busy} onApprove={approvePlan} />
+      )}
       {pending && <ApprovalModal pending={pending} onDecision={onDecision} />}
     </div>
   );

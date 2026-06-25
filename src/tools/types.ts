@@ -5,6 +5,8 @@ export interface ToolContext {
   /** Project working directory (absolute). */
   cwd: string;
   signal?: AbortSignal;
+  /** Replace the agent's task checklist (used by the update_plan tool). */
+  updatePlan?: (steps: { text: string; status?: "pending" | "in_progress" | "done" }[]) => void;
 }
 
 /** What a tool returns after running. */

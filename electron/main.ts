@@ -10,10 +10,10 @@ const DEV = process.env.GROK_DEV === "1";
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1180,
-    height: 780,
-    minWidth: 820,
-    minHeight: 560,
+    width: 1520,
+    height: 940,
+    minWidth: 1200,
+    minHeight: 700,
     backgroundColor: "#050505",
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 16, y: 18 },

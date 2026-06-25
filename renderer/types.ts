@@ -1,6 +1,13 @@
-export type Mode = "build" | "chat";
+export type Mode = "build" | "plan" | "chat";
 export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh";
 export type ReasoningCapability = "configurable" | "fixed" | "multi-agent" | "none";
+
+export type PlanStatus = "pending" | "in_progress" | "done";
+export interface PlanStep {
+  id: string;
+  text: string;
+  status: PlanStatus;
+}
 
 export interface Project {
   id: string;
@@ -22,6 +29,7 @@ export interface Session {
   mode: Mode;
   updatedAt: number;
   messages: ChatMessage[];
+  plan?: PlanStep[];
 }
 
 export interface ApprovalPreview {
@@ -48,6 +56,10 @@ export interface ContextInfo {
   remaining: number;
   lastUsage?: TokenUsage | null;
   source?: "api" | "estimate";
+  accountTokens?: number;
+  accountCostUsd?: number;
+  accountBudgetUsd?: number;
+  accountRatio?: number;
 }
 
 export interface ProjectMemoryInfo {
@@ -77,6 +89,7 @@ export interface Bootstrap {
   webSearchEnabled: boolean;
   context: ContextInfo;
   memory: ProjectMemoryInfo | null;
+  plan: PlanStep[];
 }
 
 export type TranscriptItem =
@@ -112,6 +125,7 @@ export interface GrokApi {
     session: Session;
     context: ContextInfo;
     memory: ProjectMemoryInfo | null;
+    plan: PlanStep[];
   } | null>;
   openSession: (
     projectId: string,
@@ -123,6 +137,7 @@ export interface GrokApi {
     sessions: Session[];
     context: ContextInfo;
     memory: ProjectMemoryInfo | null;
+    plan: PlanStep[];
   } | null>;
   createSession: (
     projectId: string,
@@ -132,6 +147,7 @@ export interface GrokApi {
     sessions: Session[];
     context: ContextInfo;
     memory: ProjectMemoryInfo | null;
+    plan: PlanStep[];
   } | null>;
   setMode: (mode: Mode) => Promise<{ mode: Mode; model: string; context: ContextInfo }>;
   toggleAutoApprove: () => Promise<boolean>;

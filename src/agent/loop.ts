@@ -8,10 +8,11 @@ import {
   type ReasoningEffort,
 } from "../config.js";
 import type { PermissionGate } from "../permissions/gate.js";
-import { getTool, responseToolSchemas } from "../tools/registry.js";
+import { getTool, responseToolSchemasFor } from "../tools/registry.js";
 import type { ApprovalPreview, ToolContext } from "../tools/types.js";
 import { buildSystemPrompt } from "./systemPrompt.js";
 import type { Mode } from "./modes.js";
+import { formatPlanForPrompt, normalizePlan, type PlanStep } from "./plan.js";
 
 export type ApprovalDecision = "yes" | "no" | "always";
 
@@ -43,6 +44,8 @@ export interface AgentCallbacks {
     preview: ApprovalPreview,
   ) => Promise<ApprovalDecision>;
   onUsage?: (usage: TokenUsage) => void;
+  /** The agent updated its task checklist (via the update_plan tool). */
+  onPlan?: (plan: PlanStep[]) => void;
 }
 
 const MAX_STEPS = 50;
@@ -60,6 +63,8 @@ export class Agent {
   private history: ChatMessage[] = [];
   private mode: Mode;
   private projectMemory = "";
+  /** The agent's current task checklist (shown in the UI, kept in the prompt). */
+  private plan: PlanStep[] = [];
   /** Approx tokens currently in the context window (from the last API usage). */
   private contextTokens = 0;
   /** Exact usage reported by the most recent model request, when available. */
@@ -89,11 +94,12 @@ export class Agent {
   }
 
   getModel(): string {
-    return this.mode === "build" ? this.config.buildModel : this.config.chatModel;
+    // Plan mode researches and writes code-aware plans, so it uses the build model.
+    return this.mode === "chat" ? this.config.chatModel : this.config.buildModel;
   }
 
   getReasoningEffort(mode = this.mode): ReasoningEffort {
-    return mode === "build" ? this.config.buildReasoning : this.config.chatReasoning;
+    return mode === "chat" ? this.config.chatReasoning : this.config.buildReasoning;
   }
 
   setReasoningEffort(mode: Mode, effort: ReasoningEffort): void {
@@ -102,7 +108,7 @@ export class Agent {
   }
 
   getReasoningCapability(mode = this.mode): ReasoningCapability {
-    const model = mode === "build" ? this.config.buildModel : this.config.chatModel;
+    const model = mode === "chat" ? this.config.chatModel : this.config.buildModel;
     return reasoningCapabilityFor(model);
   }
 
@@ -112,9 +118,20 @@ export class Agent {
 
   clear(): void {
     this.history = [];
+    this.plan = [];
     this.resetSystem();
     this.contextTokens = estimateTokens(this.history);
     this.lastUsage = null;
+  }
+
+  getPlan(): PlanStep[] {
+    return this.plan;
+  }
+
+  /** Load a saved plan (e.g. when switching sessions). */
+  loadPlan(plan: PlanStep[]): void {
+    this.plan = Array.isArray(plan) ? plan : [];
+    this.resetSystem();
   }
 
   getContextTokens(): number {
@@ -218,7 +235,12 @@ export class Agent {
   }
 
   private resetSystem(): void {
-    const system = buildSystemPrompt(this.mode, this.cwd, this.projectMemory);
+    const system = buildSystemPrompt(
+      this.mode,
+      this.cwd,
+      this.projectMemory,
+      formatPlanForPrompt(this.plan),
+    );
     if (this.history[0]?.role === "system") {
       this.history[0] = { role: "system", content: system };
     } else {
@@ -233,8 +255,16 @@ export class Agent {
     signal: AbortSignal,
   ): Promise<void> {
     this.history.push({ role: "user", content: userInput });
-    const tools = this.mode === "build" ? responseToolSchemas() : undefined;
-    const ctx: ToolContext = { cwd: this.cwd, signal };
+    const tools = responseToolSchemasFor(this.mode);
+    const ctx: ToolContext = {
+      cwd: this.cwd,
+      signal,
+      updatePlan: (steps) => {
+        this.plan = normalizePlan(steps);
+        this.resetSystem();
+        cb.onPlan?.(this.plan);
+      },
+    };
     let totalToolCalls = 0;
 
     for (let step = 0; step < MAX_STEPS; step++) {

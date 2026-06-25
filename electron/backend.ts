@@ -7,6 +7,7 @@ import {
   type ReasoningEffort,
 } from "../src/config.js";
 import { GrokClient } from "../src/api/client.js";
+import { getTotalTokensUsed, getTotalCostUsd } from "../src/usage.js";
 import { PermissionGate } from "../src/permissions/gate.js";
 import { Agent, type AgentCallbacks } from "../src/agent/loop.js";
 import type { ApprovalPreview } from "../src/tools/types.js";
@@ -60,6 +61,9 @@ function rejectPendingApprovals() {
 function contextPayload() {
   const tokens = agent.getContextTokens();
   const window = agent.getContextWindow();
+  const accountTokens = getTotalTokensUsed();
+  const accountCostUsd = getTotalCostUsd();
+  const accountBudgetUsd = config.creditBudgetUsd;
   return {
     tokens,
     window,
@@ -67,6 +71,10 @@ function contextPayload() {
     remaining: Math.max(0, window - tokens),
     lastUsage: agent.getLastUsage(),
     source: agent.hasExactContextUsage() ? "api" : "estimate",
+    accountTokens,
+    accountCostUsd,
+    accountBudgetUsd,
+    accountRatio: accountBudgetUsd > 0 ? Math.min(1, accountCostUsd / accountBudgetUsd) : 0,
   };
 }
 
@@ -82,6 +90,10 @@ function modelSettingsPayload() {
 
 function memoryPayload(): ProjectMemory | null {
   return activeProject ? getProjectMemory(activeProject.id) : null;
+}
+
+function planPayload() {
+  return agent.getPlan();
 }
 
 // Auto-compact threshold: compress once the context window is ~85% full.
@@ -123,6 +135,7 @@ function persistActive() {
   const messages = agent.exportHistory();
   activeSession.mode = agent.getMode();
   activeSession.messages = messages;
+  activeSession.plan = agent.getPlan();
   activeSession.title = titleFromMessages(messages, activeSession.title);
   saveSession(activeSession);
   touchProject(activeProject.id, activeSession.id);
@@ -137,6 +150,7 @@ function openSessionInternal(project: Project, session: Session) {
   agent.setMode(session.mode);
   agent.setProjectMemory(projectMemoryPromptSection(memory));
   agent.loadHistory(session.messages);
+  agent.loadPlan(session.plan ?? []);
   touchProject(project.id, session.id);
 }
 
@@ -187,6 +201,7 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
       ...modelSettingsPayload(),
       context: contextPayload(),
       memory: memoryPayload(),
+      plan: planPayload(),
     };
   });
 
@@ -216,6 +231,7 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
       session,
       context: contextPayload(),
       memory: memoryPayload(),
+      plan: planPayload(),
     };
   });
 
@@ -231,6 +247,7 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
       sessions: listSessions(projectId),
       context: contextPayload(),
       memory: memoryPayload(),
+      plan: planPayload(),
     };
   });
 
@@ -245,11 +262,12 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
       sessions: listSessions(projectId),
       context: contextPayload(),
       memory: memoryPayload(),
+      plan: planPayload(),
     };
   });
 
   ipcMain.handle("mode:set", (_e, mode: unknown) => {
-    if (mode !== "build" && mode !== "chat") throw new Error("invalid mode");
+    if (mode !== "build" && mode !== "plan" && mode !== "chat") throw new Error("invalid mode");
     agent.setMode(mode);
     persistActive();
     return { mode: agent.getMode(), model: agent.getModel(), context: contextPayload() };
@@ -261,11 +279,12 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
   });
 
   ipcMain.handle("model:set", (_e, mode: unknown, id: unknown) => {
-    if (mode !== "build" && mode !== "chat") throw new Error("invalid mode");
+    if (mode !== "build" && mode !== "plan" && mode !== "chat") throw new Error("invalid mode");
     const clean = String(id ?? "").trim();
     if (!clean || clean.length > 100 || /\s/.test(clean)) throw new Error("invalid model id");
-    if (mode === "build") config.buildModel = clean;
-    else config.chatModel = clean;
+    // Plan mode shares the build model.
+    if (mode === "chat") config.chatModel = clean;
+    else config.buildModel = clean;
     return {
       buildModel: config.buildModel,
       chatModel: config.chatModel,
@@ -325,6 +344,7 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
           send("approval:request", { id, name, preview });
         }),
       onUsage: (usage) => send("usage", { usage, context: contextPayload() }),
+      onPlan: (plan) => send("plan:update", { plan }),
     };
     const multiAgentId = `srv_multi_${Date.now()}`;
     try {
@@ -370,6 +390,7 @@ export function setupBackend(window: BrowserWindow, startupCwd = process.cwd()) 
         sessions: activeProject ? listSessions(activeProject.id) : [],
         context: contextPayload(),
         memory: memoryPayload(),
+        plan: planPayload(),
       });
       void syncProjectMemory("turn");
       // Auto-compact when the context window is nearly full.

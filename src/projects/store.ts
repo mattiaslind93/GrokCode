@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import type { ChatMessage } from "../api/types.js";
 import type { Mode } from "../agent/modes.js";
+import type { PlanStep } from "../agent/plan.js";
 
 const ROOT = join(homedir(), ".grokcode");
 const SESSIONS_DIR = join(ROOT, "sessions");
@@ -32,6 +33,7 @@ export interface Session {
   createdAt: number;
   updatedAt: number;
   messages: ChatMessage[];
+  plan?: PlanStep[];
 }
 
 interface State {

@@ -26,7 +26,7 @@ const api = {
 
   // events (main -> renderer) — restricted to known channel prefixes.
   on: (channel: string, listener: (payload: any) => void) => {
-    const allowed = ["stream:", "tool:", "approval:", "turn:", "usage", "memory:", "compact:", "session:"];
+    const allowed = ["stream:", "tool:", "approval:", "turn:", "usage", "memory:", "compact:", "session:", "plan:"];
     if (!allowed.some((p) => channel === p || channel.startsWith(p))) {
       throw new Error(`channel not allowed: ${channel}`);
     }

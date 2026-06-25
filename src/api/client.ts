@@ -10,6 +10,7 @@ import {
   type ReasoningEffort,
 } from "../config.js";
 import type { ChatMessage, StreamEvent, TokenUsage } from "./types.js";
+import { addUsage } from "../usage.js";
 
 type UsagePayload = {
   prompt_tokens?: number;
@@ -26,6 +27,7 @@ type ResponseUsagePayload = {
   input_tokens?: number;
   output_tokens?: number;
   total_tokens?: number;
+  cost_in_usd_ticks?: number;
   input_tokens_details?: { cached_tokens?: number };
   output_tokens_details?: { reasoning_tokens?: number };
 };
@@ -54,7 +56,7 @@ export class GrokClient {
     const promptTokens = usage.prompt_tokens ?? usage.input_tokens ?? 0;
     const completionTokens = usage.completion_tokens ?? usage.output_tokens ?? 0;
     const totalTokens = usage.total_tokens ?? promptTokens + completionTokens;
-    return {
+    const u: TokenUsage = {
       promptTokens,
       completionTokens,
       totalTokens,
@@ -62,19 +64,24 @@ export class GrokClient {
       cachedTokens: usage.prompt_tokens_details?.cached_tokens,
       costInUsdTicks: usage.cost_in_usd_ticks,
     };
+    addUsage(totalTokens, usage.cost_in_usd_ticks ?? 0); // cumulative account usage
+    return u;
   }
 
   private normalizeResponseUsage(usage: ResponseUsagePayload): TokenUsage {
     const promptTokens = usage.input_tokens ?? 0;
     const completionTokens = usage.output_tokens ?? 0;
     const totalTokens = usage.total_tokens ?? promptTokens + completionTokens;
-    return {
+    const u: TokenUsage = {
       promptTokens,
       completionTokens,
       totalTokens,
       reasoningTokens: usage.output_tokens_details?.reasoning_tokens,
       cachedTokens: usage.input_tokens_details?.cached_tokens,
+      costInUsdTicks: usage.cost_in_usd_ticks,
     };
+    addUsage(totalTokens, usage.cost_in_usd_ticks ?? 0); // cumulative account usage
+    return u;
   }
 
   /** Convert our internal message shape to the wire format. */

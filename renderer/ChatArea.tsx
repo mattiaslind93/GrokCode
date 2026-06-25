@@ -192,6 +192,34 @@ function ActivityIcon({ type }: { type: ActivityIconType }) {
   );
 }
 
+function Ring({ ratio, color, title }: { ratio: number; color: string; title: string }) {
+  const size = 22;
+  const stroke = 3;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const clamped = Math.min(1, Math.max(0, ratio || 0));
+  const off = circ * (1 - clamped);
+  const c = size / 2;
+  return (
+    <svg className="ctx-ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+      <title>{title}</title>
+      <circle cx={c} cy={c} r={r} fill="none" stroke="var(--bg-elev3)" strokeWidth={stroke} />
+      <circle
+        cx={c}
+        cy={c}
+        r={r}
+        fill="none"
+        stroke={color}
+        strokeWidth={stroke}
+        strokeDasharray={circ}
+        strokeDashoffset={off}
+        strokeLinecap="round"
+        transform={`rotate(-90 ${c} ${c})`}
+      />
+    </svg>
+  );
+}
+
 function ContextMeter({
   context,
   compacting,
@@ -203,31 +231,29 @@ function ContextMeter({
   busy: boolean;
   onCompress: () => void;
 }) {
-  const pct = Math.round(Math.min(1, Math.max(0, context.ratio)) * 100);
+  const ctxPct = Math.round(Math.min(1, Math.max(0, context.ratio)) * 100);
   const left = Math.max(0, context.remaining ?? context.window - context.tokens);
-  const color = pct >= 85 ? "var(--red)" : pct >= 65 ? "var(--yellow)" : "var(--accent)";
-  const sourceLabel = context.source === "api" ? "exact" : "estimate";
   const lu = context.lastUsage;
   const last = lu
-    ? ` · last request: ${lu.promptTokens.toLocaleString()} in + ${lu.completionTokens.toLocaleString()} out` +
-      (lu.reasoningTokens ? ` (+${lu.reasoningTokens.toLocaleString()} reasoning)` : "") +
-      (lu.cachedTokens ? ` · ${lu.cachedTokens.toLocaleString()} cached` : "")
+    ? ` · last: ${lu.promptTokens.toLocaleString()} in + ${lu.completionTokens.toLocaleString()} out` +
+      (lu.reasoningTokens ? ` (+${lu.reasoningTokens.toLocaleString()} reasoning)` : "")
     : "";
+  const ctxTitle = `Chat context: ${ctxPct}% used · ${context.tokens.toLocaleString()}/${context.window.toLocaleString()} tokens · ${left.toLocaleString()} left${last}`;
+
+  const acctCost = context.accountCostUsd ?? 0;
+  const acctBudget = context.accountBudgetUsd ?? 0;
+  const acctTokens = context.accountTokens ?? 0;
+  const acctPct = Math.round(Math.min(1, Math.max(0, context.accountRatio ?? 0)) * 100);
+  const acctTitle =
+    acctBudget > 0
+      ? `Account usage: $${acctCost.toFixed(4)} of $${acctBudget.toFixed(2)} credit budget (${acctPct}%) · ${acctTokens.toLocaleString()} tokens. ` +
+        `Local estimate — xAI has no balance API. Set GROKCODE_CREDIT_USD to your credit amount.`
+      : "Account usage";
+
   return (
-    <div
-      className="ctx-meter"
-      title={`${sourceLabel}: ${context.tokens.toLocaleString()} / ${context.window.toLocaleString()} tokens used · ${left.toLocaleString()} left${last}`}
-    >
-      <div className="ctx-bar">
-        <div className="ctx-fill" style={{ width: `${Math.min(100, pct)}%`, background: color }} />
-      </div>
-      <span className="ctx-label">
-        <strong>{fmtTokens(left)} left</strong>
-        <small>
-          {context.source === "api" ? "" : "~"}
-          {fmtTokens(context.tokens)}/{fmtTokens(context.window)} · {pct}%
-        </small>
-      </span>
+    <div className="ctx-meter">
+      <Ring ratio={context.ratio} color="var(--accent)" title={ctxTitle} />
+      <Ring ratio={context.accountRatio ?? 0} color="#ffffff" title={acctTitle} />
       <button
         className="ctx-compact"
         onClick={onCompress}
@@ -625,6 +651,9 @@ export function ChatArea({
           <button className={mode === "build" ? "active" : ""} onClick={() => onSetMode("build")}>
             Build
           </button>
+          <button className={mode === "plan" ? "active" : ""} onClick={() => onSetMode("plan")}>
+            Plan
+          </button>
           <button className={mode === "chat" ? "active" : ""} onClick={() => onSetMode("chat")}>
             Chat
           </button>
@@ -668,7 +697,13 @@ export function ChatArea({
             ref={taRef}
             rows={1}
             value={text}
-            placeholder={mode === "build" ? "Describe a task or ask about the code…" : "Message Grok…"}
+            placeholder={
+              mode === "build"
+                ? "Describe a task or ask about the code…"
+                : mode === "plan"
+                  ? "Describe what you want — Grok will research and propose a plan…"
+                  : "Message Grok…"
+            }
             onChange={(e) => {
               setText(e.target.value);
               e.target.style.height = "auto";

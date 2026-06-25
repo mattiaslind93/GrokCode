@@ -56,6 +56,8 @@ export interface Config {
   startInChat: boolean;
   /** Auto-approve all tool calls (set via --yolo or /approve). */
   autoApprove: boolean;
+  /** Credit budget in USD for the account-usage gauge (xAI exposes no balance API). */
+  creditBudgetUsd: number;
 }
 
 interface FileConfig {
@@ -120,5 +122,9 @@ export function loadConfig(flags: CliFlags = {}): Config {
     ),
     startInChat: flags.chat ?? false,
     autoApprove: flags.yolo ?? false,
+    creditBudgetUsd:
+      Number(process.env.GROKCODE_CREDIT_USD) > 0
+        ? Number(process.env.GROKCODE_CREDIT_USD)
+        : 25, // default to the typical auto-top-up amount; set to your real credit allotment
   };
 }
