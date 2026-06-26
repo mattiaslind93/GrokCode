@@ -17,7 +17,7 @@ function normalizeCommand(command: string): string {
   return command.replace(/\s+/g, " ").trim();
 }
 
-function shellCircuitBreaker(command: string): string | null {
+export function shellCircuitBreaker(command: string): string | null {
   const normalized = normalizeCommand(command);
   const lower = normalized.toLowerCase();
 

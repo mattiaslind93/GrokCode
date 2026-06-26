@@ -33,6 +33,7 @@ export const writeFileTool: Tool<typeof schema> = {
     }
     const abs = target.abs;
     try {
+      ctx.checkpointFile?.(abs);
       mkdirSync(dirname(abs), { recursive: true });
       const existed = existsSync(abs);
       writeFileSync(abs, args.content, "utf8");

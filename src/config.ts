@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import dotenv from "dotenv";
+import type { PermissionMode } from "./permissions/gate.js";
 
 // xAI is OpenAI-compatible. Base URL is stable; model IDs rotate, so they're
 // configurable via env / config file.
@@ -18,6 +19,8 @@ export const REASONING_EFFORTS = ["none", "low", "medium", "high", "xhigh"] as c
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 export type ReasoningCapability = "configurable" | "fixed" | "multi-agent" | "none";
+export const OUTPUT_STYLES = ["default", "concise", "explanatory", "review"] as const;
+export type OutputStyle = (typeof OUTPUT_STYLES)[number];
 
 export function reasoningCapabilityFor(model: string): ReasoningCapability {
   const id = model.toLowerCase();
@@ -38,6 +41,10 @@ export function normalizeReasoningEffort(value: unknown): ReasoningEffort {
   return isReasoningEffort(value) ? value : "low";
 }
 
+export function isOutputStyle(value: unknown): value is OutputStyle {
+  return typeof value === "string" && OUTPUT_STYLES.includes(value as OutputStyle);
+}
+
 /** Context window (in tokens) for a given model id. */
 export function contextWindowFor(model: string): number {
   if (model.includes("build")) return 256_000; // grok-build-0.1
@@ -56,6 +63,8 @@ export interface Config {
   startInChat: boolean;
   /** Auto-approve all tool calls (set via --yolo or /approve). */
   autoApprove: boolean;
+  permissionMode: PermissionMode;
+  outputStyle: OutputStyle;
   /** Credit budget in USD for the account-usage gauge (xAI exposes no balance API). */
   creditBudgetUsd: number;
 }
@@ -67,7 +76,13 @@ interface FileConfig {
   chatModel?: string;
   buildReasoning?: ReasoningEffort;
   chatReasoning?: ReasoningEffort;
+  creditBudgetUsd?: number;
+  autoApprove?: boolean;
+  permissionMode?: PermissionMode;
+  outputStyle?: OutputStyle;
 }
+
+const CONFIG_FILE = join(homedir(), ".grokcode", "config.json");
 
 function loadDotenvFiles(): void {
   // Load .env from the cwd, then fall back to the BotTrader groq.env that
@@ -83,13 +98,19 @@ function loadDotenvFiles(): void {
 }
 
 function loadFileConfig(): FileConfig {
-  const path = join(homedir(), ".grokcode", "config.json");
-  if (!existsSync(path)) return {};
+  if (!existsSync(CONFIG_FILE)) return {};
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as FileConfig;
+    return JSON.parse(readFileSync(CONFIG_FILE, "utf8")) as FileConfig;
   } catch {
     return {};
   }
+}
+
+export function saveConfigPatch(patch: FileConfig): FileConfig {
+  const next = { ...loadFileConfig(), ...patch };
+  mkdirSync(dirname(CONFIG_FILE), { recursive: true });
+  writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), "utf8");
+  return next;
 }
 
 export interface CliFlags {
@@ -103,6 +124,12 @@ export function loadConfig(flags: CliFlags = {}): Config {
   const file = loadFileConfig();
 
   const apiKey = process.env.XAI_API_KEY ?? file.apiKey ?? "";
+  const permissionMode: PermissionMode =
+    flags.yolo || file.autoApprove
+      ? "bypass"
+      : file.permissionMode === "acceptEdits" || file.permissionMode === "bypass"
+        ? file.permissionMode
+        : "default";
 
   return {
     apiKey,
@@ -121,10 +148,14 @@ export function loadConfig(flags: CliFlags = {}): Config {
       process.env.GROKCODE_CHAT_REASONING ?? file.chatReasoning,
     ),
     startInChat: flags.chat ?? false,
-    autoApprove: flags.yolo ?? false,
+    autoApprove: permissionMode === "bypass",
+    permissionMode,
+    outputStyle: isOutputStyle(file.outputStyle) ? file.outputStyle : "default",
     creditBudgetUsd:
       Number(process.env.GROKCODE_CREDIT_USD) > 0
         ? Number(process.env.GROKCODE_CREDIT_USD)
-        : 25, // default to the typical auto-top-up amount; set to your real credit allotment
+        : Number(file.creditBudgetUsd) > 0
+          ? Number(file.creditBudgetUsd)
+          : 25, // default to the typical auto-top-up amount; set to your real credit allotment
   };
 }

@@ -155,11 +155,16 @@ function compactTranscript(messages: ChatMessage[]): string {
 
 function messageTextForMemory(message: ChatMessage): string {
   const text = message.content.trim();
+  const attachments = message.attachments?.length
+    ? `[${message.attachments.length} image attachment${message.attachments.length === 1 ? "" : "s"}: ${message.attachments
+        .map((a) => a.name)
+        .join(", ")}]`
+    : "";
   if (message.role === "tool") {
     const first = text.split("\n").find((line) => line.trim()) ?? "";
     return first ? `${message.name ?? "tool"} -> ${first}` : "";
   }
-  return text;
+  return [text, attachments].filter(Boolean).join("\n");
 }
 
 function roleLabel(message: ChatMessage): string {

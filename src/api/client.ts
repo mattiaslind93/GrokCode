@@ -9,7 +9,7 @@ import {
   type Config,
   type ReasoningEffort,
 } from "../config.js";
-import type { ChatMessage, StreamEvent, TokenUsage } from "./types.js";
+import type { ChatMessage, ImageAttachment, StreamEvent, TokenUsage } from "./types.js";
 import { addUsage } from "../usage.js";
 
 type UsagePayload = {
@@ -52,6 +52,14 @@ export class GrokClient {
     });
   }
 
+  updateConfig(config: Config): void {
+    this.config = config;
+    this.openai = new OpenAI({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl,
+    });
+  }
+
   private normalizeUsage(usage: UsagePayload): TokenUsage {
     const promptTokens = usage.prompt_tokens ?? usage.input_tokens ?? 0;
     const completionTokens = usage.completion_tokens ?? usage.output_tokens ?? 0;
@@ -86,11 +94,18 @@ export class GrokClient {
 
   /** Convert our internal message shape to the wire format. */
   private toWire(messages: ChatMessage[]): ChatCompletionMessageParam[] {
+    const textOnlyContent = (m: ChatMessage) => {
+      if (!m.attachments?.length) return m.content;
+      const names = m.attachments.map((a) => a.name).join(", ");
+      const note = `[${m.attachments.length} image attachment${m.attachments.length === 1 ? "" : "s"}: ${names}]`;
+      return [m.content, note].filter(Boolean).join("\n\n");
+    };
+
     return messages.map((m): ChatCompletionMessageParam => {
       if (m.role === "assistant") {
         return {
           role: "assistant",
-          content: m.content || null,
+          content: textOnlyContent(m) || null,
           ...(m.toolCalls && m.toolCalls.length
             ? {
                 tool_calls: m.toolCalls.map((tc) => ({
@@ -105,22 +120,41 @@ export class GrokClient {
       if (m.role === "tool") {
         return {
           role: "tool",
-          content: m.content,
+          content: textOnlyContent(m),
           tool_call_id: m.toolCallId ?? "",
         };
       }
       if (m.role === "system") {
-        return { role: "system", content: m.content };
+        return { role: "system", content: textOnlyContent(m) };
       }
-      return { role: "user", content: m.content };
+      return { role: "user", content: textOnlyContent(m) };
     });
+  }
+
+  private responsesUserContent(message: ChatMessage) {
+    const attachments = message.attachments ?? [];
+    if (!attachments.length) return message.content;
+
+    const content: Array<Record<string, unknown>> = attachments.map((image: ImageAttachment) => ({
+      type: "input_image",
+      image_url: image.dataUrl,
+      detail: "high",
+    }));
+    content.push({
+      type: "input_text",
+      text: message.content.trim() || "Please inspect the attached image(s).",
+    });
+    return content;
   }
 
   private toResponsesInput(messages: ChatMessage[]): ResponseInput {
     const input: ResponseInput = [];
     for (const m of messages) {
-      if ((m.role === "system" || m.role === "user" || m.role === "assistant") && m.content) {
-        input.push({ role: m.role, content: m.content });
+      if ((m.role === "system" || m.role === "user" || m.role === "assistant") && (m.content || m.attachments?.length)) {
+        input.push({
+          role: m.role,
+          content: m.role === "user" ? this.responsesUserContent(m) : m.content,
+        } as never);
       }
       if (m.role === "assistant" && m.toolCalls?.length) {
         for (const call of m.toolCalls) {

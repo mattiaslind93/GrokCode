@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { homedir, platform } from "node:os";
 import type { Mode } from "./modes.js";
+import type { OutputStyle } from "../config.js";
+import { skillsPromptSection } from "../skills/loader.js";
 
 const CONTEXT_FILES = ["GROKCODE.md", "AGENTS.md", "CLAUDE.md"];
 const MAX_CONTEXT_FILES = 12;
@@ -72,6 +74,7 @@ Guidelines:
 - After making changes, verify them (run tests, build, or the relevant command) when reasonable.
 - write_file, edit_file and bash require user approval; the user may decline. If declined, adapt instead of retrying the same action.
 - For any non-trivial, multi-step task, FIRST call update_plan to lay out a short checklist (3-8 steps), then work through it — mark exactly one step in_progress while you do it and done when finished, calling update_plan again each time. Revise the plan if the task changes. Skip the plan only for trivial one-step requests.
+- If the previous assistant message says the run paused after a long run and the user asks to continue, resume from the saved plan/history instead of starting over.
 - When the task is complete, give a short summary of what you did.
 - Never invent file contents — read first. Use relative paths from the project root.`;
 
@@ -87,14 +90,30 @@ Guidelines:
 
 const CHAT_PROMPT = `You are Grok, a helpful, witty, and knowledgeable AI assistant running in a terminal chat. Answer the user's questions directly and conversationally. You do not have access to tools or the user's files in this mode.`;
 
+function outputStylePrompt(style: OutputStyle): string {
+  if (style === "concise") {
+    return "Output style: Be terse. Lead with the answer or result, avoid background unless it changes the decision.";
+  }
+  if (style === "explanatory") {
+    return "Output style: Explain the reasoning behind decisions and include enough context for the user to learn from the work.";
+  }
+  if (style === "review") {
+    return "Output style: Use a code-review stance. Lead with concrete risks, bugs, regressions, and missing verification before summaries.";
+  }
+  return "";
+}
+
 export function buildSystemPrompt(
   mode: Mode,
   cwd: string,
   projectMemory = "",
   planText = "",
+  outputStyle: OutputStyle = "default",
 ): string {
   const base = mode === "build" ? BUILD_PROMPT : mode === "plan" ? PLAN_PROMPT : CHAT_PROMPT;
   const parts = [base];
+  const style = outputStylePrompt(outputStyle);
+  if (style) parts.push(`\n${style}`);
 
   if (mode === "build" || mode === "plan") {
     parts.push(
@@ -102,6 +121,8 @@ export function buildSystemPrompt(
     );
     const contexts = readProjectContexts(cwd);
     if (contexts.length) parts.push(`\n${contexts.join("\n\n")}`);
+    const skills = skillsPromptSection(cwd);
+    if (skills) parts.push(`\n${skills}`);
   }
 
   if (projectMemory.trim()) {

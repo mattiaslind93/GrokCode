@@ -11,9 +11,21 @@ export interface ToolCall {
 
 export type Role = "system" | "user" | "assistant" | "tool";
 
+export interface ImageAttachment {
+  id: string;
+  name: string;
+  mimeType: "image/png" | "image/jpeg";
+  dataUrl: string;
+  size: number;
+}
+
 export interface ChatMessage {
   role: Role;
   content: string;
+  /** Duration of the user turn that produced this assistant message. */
+  durationMs?: number;
+  /** User-supplied images, encoded as data URLs for xAI image understanding. */
+  attachments?: ImageAttachment[];
   /** Present on assistant messages that requested tool calls. */
   toolCalls?: ToolCall[];
   /** Present on tool-result messages; ties the result back to a tool call. */

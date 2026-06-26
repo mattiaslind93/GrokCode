@@ -1,15 +1,17 @@
 import type { GrokClient } from "../api/client.js";
-import type { ChatMessage, ServerToolName, ToolCall, TokenUsage } from "../api/types.js";
+import type { ChatMessage, ImageAttachment, ServerToolName, ToolCall, TokenUsage } from "../api/types.js";
 import {
   contextWindowFor,
   reasoningCapabilityFor,
   type Config,
+  type OutputStyle,
   type ReasoningCapability,
   type ReasoningEffort,
 } from "../config.js";
 import type { PermissionGate } from "../permissions/gate.js";
 import { getTool, responseToolSchemasFor } from "../tools/registry.js";
 import type { ApprovalPreview, ToolContext } from "../tools/types.js";
+import { runHooks } from "../hooks/runner.js";
 import { buildSystemPrompt } from "./systemPrompt.js";
 import type { Mode } from "./modes.js";
 import { formatPlanForPrompt, normalizePlan, type PlanStep } from "./plan.js";
@@ -46,16 +48,25 @@ export interface AgentCallbacks {
   onUsage?: (usage: TokenUsage) => void;
   /** The agent updated its task checklist (via the update_plan tool). */
   onPlan?: (plan: PlanStep[]) => void;
+  /** A writable tool is about to mutate a file. */
+  onCheckpointFile?: (absolutePath: string) => void;
 }
 
-const MAX_STEPS = 50;
-// Hard cap on tool invocations per user turn — MAX_STEPS only bounds streaming
-// round-trips, but each can carry many tool calls, so cap the total too.
-const MAX_TOOL_CALLS = 150;
+const DEFAULT_STEP_LIMIT = 200;
+const PLAN_STEP_LIMIT = 800;
+// Step limits bound model round-trips. Tool limits separately bound how much
+// one turn can execute when the model emits many tool calls per round-trip.
+const DEFAULT_TOOL_CALL_LIMIT = 500;
+const PLAN_TOOL_CALL_LIMIT = 2000;
 
 function estimateTokens(messages: ChatMessage[]): number {
   let chars = 0;
-  for (const m of messages) chars += m.content.length + (m.toolCalls ? JSON.stringify(m.toolCalls).length : 0);
+  for (const m of messages) {
+    chars += m.content.length + (m.toolCalls ? JSON.stringify(m.toolCalls).length : 0);
+    if (m.attachments?.length) {
+      chars += m.attachments.reduce((sum, image) => sum + image.name.length + 80, 0);
+    }
+  }
   return Math.ceil(chars / 4);
 }
 
@@ -76,6 +87,7 @@ export class Agent {
     private gate: PermissionGate,
     private cwd: string,
     initialMode: Mode,
+    private subagentDepth = 0,
   ) {
     this.mode = initialMode;
     this.resetSystem();
@@ -105,6 +117,11 @@ export class Agent {
   setReasoningEffort(mode: Mode, effort: ReasoningEffort): void {
     if (mode === "build") this.config.buildReasoning = effort;
     else this.config.chatReasoning = effort;
+  }
+
+  setOutputStyle(style: OutputStyle): void {
+    this.config.outputStyle = style;
+    this.resetSystem();
   }
 
   getReasoningCapability(mode = this.mode): ReasoningCapability {
@@ -153,6 +170,35 @@ export class Agent {
   /** 0..1 fraction of the context window currently used. */
   getContextRatio(): number {
     return Math.min(1, this.contextTokens / this.getContextWindow());
+  }
+
+  private hasPlanInFlight(): boolean {
+    return this.plan.length > 0 && this.plan.some((step) => step.status !== "done");
+  }
+
+  private stepLimit(): number {
+    return this.plan.length > 0 ? PLAN_STEP_LIMIT : DEFAULT_STEP_LIMIT;
+  }
+
+  private toolCallLimit(): number {
+    return this.plan.length > 0 ? PLAN_TOOL_CALL_LIMIT : DEFAULT_TOOL_CALL_LIMIT;
+  }
+
+  private pauseForRunLimit(
+    cb: AgentCallbacks,
+    reason: "rounds" | "tool calls",
+    limit: number,
+    current: number,
+    startedAt: number,
+  ): void {
+    const planNote = this.hasPlanInFlight()
+      ? "The current plan still has unfinished items, so send \"continue\" and I will resume from the saved plan."
+      : "Send \"continue\" and I will resume from the saved context.";
+    const content =
+      `Paused after a long run (${current}/${limit} ${reason}). ` +
+      `${planNote}`;
+    this.history.push({ role: "assistant", content, durationMs: Date.now() - startedAt });
+    cb.onText(content);
   }
 
   /** Switch the project working directory (rebuilds the system prompt). */
@@ -240,6 +286,7 @@ export class Agent {
       this.cwd,
       this.projectMemory,
       formatPlanForPrompt(this.plan),
+      this.config.outputStyle,
     );
     if (this.history[0]?.role === "system") {
       this.history[0] = { role: "system", content: system };
@@ -253,8 +300,14 @@ export class Agent {
     userInput: string,
     cb: AgentCallbacks,
     signal: AbortSignal,
+    attachments: ImageAttachment[] = [],
   ): Promise<void> {
-    this.history.push({ role: "user", content: userInput });
+    const startedAt = Date.now();
+    this.history.push({
+      role: "user",
+      content: userInput,
+      ...(attachments.length ? { attachments } : {}),
+    });
     const tools = responseToolSchemasFor(this.mode);
     const ctx: ToolContext = {
       cwd: this.cwd,
@@ -264,11 +317,18 @@ export class Agent {
         this.resetSystem();
         cb.onPlan?.(this.plan);
       },
+      checkpointFile: (absolutePath) => cb.onCheckpointFile?.(absolutePath),
+      runSubagent: (prompt) => this.runSubagent(prompt, signal),
     };
     let totalToolCalls = 0;
 
-    for (let step = 0; step < MAX_STEPS; step++) {
+    for (let step = 0; ; step++) {
       if (signal.aborted) return;
+      const maxSteps = this.stepLimit();
+      if (step >= maxSteps) {
+        this.pauseForRunLimit(cb, "rounds", maxSteps, step, startedAt);
+        return;
+      }
 
       let text = "";
       const toolCallsAcc = new Map<number, ToolCall>();
@@ -334,17 +394,18 @@ export class Agent {
       this.history.push({
         role: "assistant",
         content: text,
+        ...(!toolCalls.length && text.trim()
+          ? { durationMs: Date.now() - startedAt }
+          : {}),
         ...(toolCalls.length ? { toolCalls } : {}),
       });
 
       if (!toolCalls.length) return; // turn complete
 
       totalToolCalls += toolCalls.length;
-      if (totalToolCalls > MAX_TOOL_CALLS) {
-        this.history.push({
-          role: "user",
-          content: `[stopped: exceeded ${MAX_TOOL_CALLS} tool calls in one turn]`,
-        });
+      const maxToolCalls = this.toolCallLimit();
+      if (totalToolCalls > maxToolCalls) {
+        this.pauseForRunLimit(cb, "tool calls", maxToolCalls, totalToolCalls, startedAt);
         return;
       }
 
@@ -401,6 +462,16 @@ export class Agent {
       : { kind: "none" };
     cb.onToolStart(call.id, call.name, parsed.data, preview);
 
+    const preHook = await runHooks("PreToolUse", ctx.cwd, {
+      toolName: tool.name,
+      args: parsed.data,
+    });
+    if (preHook.blocked) {
+      const msg = `Blocked by PreToolUse hook.\n${preHook.output}`;
+      cb.onToolResult(call.id, call.name, msg, true);
+      return msg;
+    }
+
     // Approval gate.
     if (this.gate.needsApproval(tool, preview)) {
       const decision = await cb.requestApproval(tool.name, preview);
@@ -414,17 +485,56 @@ export class Agent {
 
     try {
       const res = await tool.run(parsed.data, ctx);
+      const postHook = await runHooks("PostToolUse", ctx.cwd, {
+        toolName: tool.name,
+        args: parsed.data,
+        status: res.isError ? "error" : "ok",
+      });
+      const output = postHook.output
+        ? `${res.output}\n\n[PostToolUse hooks]\n${postHook.output}`
+        : res.output;
       cb.onToolResult(
         call.id,
         call.name,
         res.summary ?? res.output.split("\n")[0],
         res.isError ?? false,
       );
-      return res.output;
+      return output;
     } catch (err) {
       const msg = `Tool ${call.name} threw: ${(err as Error).message}`;
       cb.onToolResult(call.id, call.name, msg, true);
       return msg;
     }
+  }
+
+  private async runSubagent(prompt: string, signal: AbortSignal): Promise<string> {
+    if (this.subagentDepth >= 1) return "Subagent nesting limit reached.";
+
+    const child = new Agent(
+      this.client,
+      this.config,
+      this.gate,
+      this.cwd,
+      "build",
+      this.subagentDepth + 1,
+    );
+    child.setProjectMemory(this.projectMemory);
+
+    let answer = "";
+    const cb: AgentCallbacks = {
+      onText: (delta) => {
+        answer += delta;
+      },
+      onReasoning: () => {},
+      onToolStart: () => {},
+      onToolResult: () => {},
+      onServerToolStart: () => {},
+      onServerToolResult: () => {},
+      requestApproval: async () => "no",
+      onUsage: () => {},
+      onPlan: () => {},
+    };
+    await child.run(prompt, cb, signal);
+    return answer.trim();
   }
 }

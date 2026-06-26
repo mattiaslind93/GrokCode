@@ -11,6 +11,8 @@ interface PersistedPermissions {
   bashCommands?: string[];
 }
 
+export type PermissionMode = "default" | "acceptEdits" | "bypass";
+
 function loadPersistedPermissions(): Set<string> {
   if (!existsSync(PERMISSIONS_FILE)) return new Set();
   try {
@@ -49,14 +51,22 @@ function savePersistedPermissions(keys: Set<string>): void {
 export class PermissionGate {
   private alwaysAllowed = loadPersistedPermissions();
 
-  constructor(private autoApprove: boolean) {}
+  constructor(private mode: PermissionMode) {}
 
   setAutoApprove(on: boolean): void {
-    this.autoApprove = on;
+    this.mode = on ? "bypass" : "default";
   }
 
   isAutoApprove(): boolean {
-    return this.autoApprove;
+    return this.mode === "bypass";
+  }
+
+  setPermissionMode(mode: PermissionMode): void {
+    this.mode = mode;
+  }
+
+  getPermissionMode(): PermissionMode {
+    return this.mode;
   }
 
   private allowKey(tool: Tool, preview?: ApprovalPreview): string {
@@ -78,7 +88,10 @@ export class PermissionGate {
 
   needsApproval(tool: Tool, preview?: ApprovalPreview): boolean {
     if (!tool.requiresApproval) return false;
-    if (this.autoApprove) return false;
+    if (this.mode === "bypass") return false;
+    if (this.mode === "acceptEdits" && (tool.name === "write_file" || tool.name === "edit_file")) {
+      return false;
+    }
     if (this.alwaysAllowed.has(this.allowKey(tool, preview))) return false;
     return true;
   }

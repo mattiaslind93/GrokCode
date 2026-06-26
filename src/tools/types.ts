@@ -7,6 +7,10 @@ export interface ToolContext {
   signal?: AbortSignal;
   /** Replace the agent's task checklist (used by the update_plan tool). */
   updatePlan?: (steps: { text: string; status?: "pending" | "in_progress" | "done" }[]) => void;
+  /** Snapshot a writable file before a tool mutates it. */
+  checkpointFile?: (absolutePath: string) => void;
+  /** Run an isolated read-only subagent and return its final answer. */
+  runSubagent?: (prompt: string) => Promise<string>;
 }
 
 /** What a tool returns after running. */

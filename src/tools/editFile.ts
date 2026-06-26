@@ -83,6 +83,7 @@ export const editFileTool: Tool<typeof schema> = {
       if (error || result === undefined) {
         return { output: `Error editing ${args.path}: ${error}`, isError: true };
       }
+      ctx.checkpointFile?.(abs);
       writeFileSync(abs, result, "utf8");
       return {
         output: `Edited ${displayPath(ctx.cwd, abs)}.`,
