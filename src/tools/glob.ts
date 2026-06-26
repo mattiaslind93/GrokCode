@@ -1,7 +1,7 @@
 import { globby } from "globby";
 import { z } from "zod";
 import type { Tool } from "./types.js";
-import { truncate } from "./util.js";
+import { resolveInsideRoot, truncate } from "./util.js";
 
 const schema = z.object({
   pattern: z
@@ -18,9 +18,16 @@ export const globTool: Tool<typeof schema> = {
   schema,
   requiresApproval: false,
   async run(args, ctx) {
+    const searchDir = args.cwd ? resolveInsideRoot(ctx.cwd, args.cwd) : ctx.cwd;
+    if (!searchDir) {
+      return {
+        output: `Error: cwd is outside the project directory: ${args.cwd}`,
+        isError: true,
+      };
+    }
     try {
       const matches = await globby(args.pattern, {
-        cwd: args.cwd ?? ctx.cwd,
+        cwd: searchDir,
         gitignore: true,
         dot: false,
         ignore: ["**/node_modules/**", "**/.git/**", "**/dist/**"],

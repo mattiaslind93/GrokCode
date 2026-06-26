@@ -10,6 +10,8 @@ import {
 } from "node:fs";
 import type { ChatMessage } from "../api/types.js";
 import type { Mode } from "../agent/modes.js";
+import type { PlanStep } from "../agent/plan.js";
+import { scrubChatMessage, scrubPlan, scrubSecrets } from "../security/secrets.js";
 
 const ROOT = join(homedir(), ".grokcode");
 const SESSIONS_DIR = join(ROOT, "sessions");
@@ -32,6 +34,7 @@ export interface Session {
   createdAt: number;
   updatedAt: number;
   messages: ChatMessage[];
+  plan?: PlanStep[];
 }
 
 interface State {
@@ -160,10 +163,32 @@ export function createSession(projectId: string, mode: Mode): Session {
   return session;
 }
 
+export function forkSession(source: Session): Session {
+  const now = Date.now();
+  const session: Session = {
+    id: genId("sess"),
+    projectId: source.projectId,
+    title: `${source.title} copy`,
+    mode: source.mode,
+    createdAt: now,
+    updatedAt: now,
+    messages: JSON.parse(JSON.stringify(source.messages)) as ChatMessage[],
+    plan: source.plan ? (JSON.parse(JSON.stringify(source.plan)) as PlanStep[]) : undefined,
+  };
+  saveSession(session);
+  return session;
+}
+
 export function saveSession(session: Session): void {
   ensureDirs();
   session.updatedAt = Date.now();
-  writeFileSync(sessionPath(session.id), JSON.stringify(session, null, 2), "utf8");
+  const storedSession: Session = {
+    ...session,
+    title: scrubSecrets(session.title),
+    messages: session.messages.map(scrubChatMessage),
+    plan: scrubPlan(session.plan),
+  };
+  writeFileSync(sessionPath(session.id), JSON.stringify(storedSession, null, 2), "utf8");
 }
 
 export function deleteSession(id: string): void {
@@ -200,6 +225,11 @@ export function bootstrap(
 export function titleFromMessages(messages: ChatMessage[], fallback = "New chat"): string {
   const firstUser = messages.find((m) => m.role === "user");
   if (!firstUser) return fallback;
-  const t = firstUser.content.replace(/\s+/g, " ").trim();
-  return t.length > 40 ? t.slice(0, 40) + "…" : t || fallback;
+  const t =
+    firstUser.content.replace(/\s+/g, " ").trim() ||
+    (firstUser.attachments?.length
+      ? `${firstUser.attachments.length} image attachment${firstUser.attachments.length === 1 ? "" : "s"}`
+      : "");
+  const safeTitle = scrubSecrets(t);
+  return safeTitle.length > 40 ? safeTitle.slice(0, 40) + "…" : safeTitle || fallback;
 }

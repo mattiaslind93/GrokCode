@@ -2,7 +2,7 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { Tool } from "./types.js";
-import { displayPath, resolvePath, truncate } from "./util.js";
+import { displayPath, resolveInsideRoot, truncate } from "./util.js";
 
 const schema = z.object({
   path: z.string().optional().describe("Directory to list. Defaults to the current directory."),
@@ -16,7 +16,13 @@ export const listDirTool: Tool<typeof schema> = {
   schema,
   requiresApproval: false,
   async run(args, ctx) {
-    const abs = resolvePath(ctx.cwd, args.path ?? ".");
+    const abs = resolveInsideRoot(ctx.cwd, args.path ?? ".");
+    if (!abs) {
+      return {
+        output: `Error: path is outside the project directory: ${args.path}`,
+        isError: true,
+      };
+    }
     try {
       const entries = readdirSync(abs)
         .filter((e) => !IGNORE.has(e))

@@ -24,7 +24,11 @@
     "dotenv": "^16.4.7",
     "execa": "^9.5.2",
     "globby": "^14.0.2",
+    "highlight.js": "^11.11.1",
     "openai": "^4.77.0",
+    "react-markdown": "^9.1.0",
+    "rehype-highlight": "^7.0.2",
+    "remark-gfm": "^4.0.1",
     "zod": "^3.24.1",
     "zod-to-json-schema": "^3.24.1"
   },
@@ -47,13 +51,25 @@
   "build": {
     "appId": "com.mattias.grokcode",
     "productName": "GrokCode",
-    "files": ["dist/**/*", "node_modules/**/*"],
-    "directories": { "output": "release" },
+    "files": [
+      "dist/**/*",
+      "node_modules/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
     "mac": {
       "category": "public.app-category.developer-tools",
       "icon": "assets/grokcode-icon.icns",
       "identity": null,
-      "target": [{ "target": "dir", "arch": ["arm64"] }]
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ]
     }
   }
 }

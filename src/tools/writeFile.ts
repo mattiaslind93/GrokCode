@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 import type { Tool } from "./types.js";
-import { displayPath, resolvePath } from "./util.js";
+import { displayPath, resolveWritablePath } from "./util.js";
 
 const schema = z.object({
   path: z.string().describe("Path to the file to write (relative to cwd or absolute)."),
@@ -17,13 +17,23 @@ export const writeFileTool: Tool<typeof schema> = {
   schema,
   requiresApproval: true,
   async preview(args, ctx) {
-    const abs = resolvePath(ctx.cwd, args.path);
+    const target = resolveWritablePath(ctx.cwd, args.path);
+    if (!target.ok) return { kind: "none" };
+    const abs = target.abs;
     const oldText = existsSync(abs) ? readFileSync(abs, "utf8") : "";
     return { kind: "diff", path: displayPath(ctx.cwd, abs), oldText, newText: args.content };
   },
   async run(args, ctx) {
-    const abs = resolvePath(ctx.cwd, args.path);
+    const target = resolveWritablePath(ctx.cwd, args.path);
+    if (!target.ok) {
+      return {
+        output: `Error writing ${args.path}: ${target.reason}`,
+        isError: true,
+      };
+    }
+    const abs = target.abs;
     try {
+      ctx.checkpointFile?.(abs);
       mkdirSync(dirname(abs), { recursive: true });
       const existed = existsSync(abs);
       writeFileSync(abs, args.content, "utf8");

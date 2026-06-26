@@ -53,7 +53,7 @@ export function DiffView({ oldText, newText, maxLines = 400 }: Props) {
         lines
       </div>
       {shown.map((l, i) => (
-        <div key={i} className={`ln ${l.type}`}>
+        <div key={`${i}:${l.type}:${l.text.slice(0, 24)}`} className={`ln ${l.type}`}>
           {l.type === "add" ? "+ " : l.type === "del" ? "- " : "  "}
           {l.text}
         </div>

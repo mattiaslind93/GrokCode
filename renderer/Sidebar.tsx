@@ -1,19 +1,23 @@
-import React from "react";
-import type { Project, ProjectMemoryInfo, Session } from "./types.js";
+import React, { useMemo, useState } from "react";
+import type { PermissionMode, Project, ProjectMemoryInfo, Session } from "./types.js";
 
 interface Props {
   projects: Project[];
   sessions: Session[];
   activeProjectId: string;
   activeSessionId: string;
-  autoApprove: boolean;
+  permissionMode: PermissionMode;
   projectMemory: ProjectMemoryInfo | null;
   memoryStatus: "empty" | "synced" | "updating" | "error";
   onSelectProject: (p: Project) => void;
   onOpenSession: (s: Session) => void;
   onNewChat: () => void;
+  onForkSession: () => void;
   onAddProject: () => void;
-  onToggleApprove: () => void;
+  onOpenSettings: () => void;
+  onOpenGit: () => void;
+  onOpenMcp: () => void;
+  onSetPermissionMode: (mode: PermissionMode) => void;
 }
 
 function formatSessionTime(ts: number): string {
@@ -34,15 +38,20 @@ export function Sidebar({
   sessions,
   activeProjectId,
   activeSessionId,
-  autoApprove,
+  permissionMode,
   projectMemory,
   memoryStatus,
   onSelectProject,
   onOpenSession,
   onNewChat,
+  onForkSession,
   onAddProject,
-  onToggleApprove,
+  onOpenSettings,
+  onOpenGit,
+  onOpenMcp,
+  onSetPermissionMode,
 }: Props) {
+  const [sessionFilter, setSessionFilter] = useState("");
   const hasMemory = Boolean(projectMemory?.summary?.trim());
   const memoryLabel =
     memoryStatus === "updating"
@@ -61,6 +70,11 @@ export function Sidebar({
       })
     : "Learns after chats";
   const sessionCountLabel = `${sessions.length} ${sessions.length === 1 ? "chat" : "chats"}`;
+  const filteredSessions = useMemo(() => {
+    const query = sessionFilter.trim().toLowerCase();
+    if (!query) return sessions;
+    return sessions.filter((session) => session.title.toLowerCase().includes(query));
+  }, [sessionFilter, sessions]);
 
   return (
     <div className="sidebar">
@@ -118,13 +132,25 @@ export function Sidebar({
                       <span>
                         Chats <em>{sessionCountLabel}</em>
                       </span>
-                      <button type="button" onClick={onNewChat}>
-                        + New
-                      </button>
+                      <span className="chat-section-actions">
+                        <button type="button" onClick={onForkSession}>
+                          Duplicate
+                        </button>
+                        <button type="button" onClick={onNewChat}>
+                          + New
+                        </button>
+                      </span>
                     </div>
 
+                    <input
+                      className="session-filter"
+                      value={sessionFilter}
+                      placeholder="Filter chats"
+                      onChange={(e) => setSessionFilter(e.target.value)}
+                    />
+
                     <div className="chat-list">
-                      {sessions.map((s) => (
+                      {filteredSessions.map((s) => (
                         <button
                           key={s.id}
                           type="button"
@@ -155,14 +181,37 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-foot">
-        <div className="foot-row">
-          <span>Auto-approve</span>
-          <span
-            className={`toggle ${autoApprove ? "on" : ""}`}
-            onClick={onToggleApprove}
+        <button type="button" className="settings-btn" onClick={onOpenGit}>
+          Git
+        </button>
+        <button type="button" className="settings-btn" onClick={onOpenMcp}>
+          MCP
+        </button>
+        <button type="button" className="settings-btn" onClick={onOpenSettings}>
+          Settings
+        </button>
+        <div className="permission-control" title="Choose how much GrokCode can do without asking.">
+          <button
+            type="button"
+            className={permissionMode === "default" ? "active" : ""}
+            onClick={() => onSetPermissionMode("default")}
           >
-            {autoApprove ? "ON" : "OFF"}
-          </span>
+            Ask
+          </button>
+          <button
+            type="button"
+            className={permissionMode === "acceptEdits" ? "active" : ""}
+            onClick={() => onSetPermissionMode("acceptEdits")}
+          >
+            Edits
+          </button>
+          <button
+            type="button"
+            className={permissionMode === "bypass" ? "active" : ""}
+            onClick={() => onSetPermissionMode("bypass")}
+          >
+            Auto
+          </button>
         </div>
       </div>
     </div>

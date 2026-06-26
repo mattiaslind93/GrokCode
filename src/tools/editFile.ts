@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import type { Tool } from "./types.js";
-import { displayPath, resolvePath } from "./util.js";
+import { displayPath, resolveWritablePath } from "./util.js";
 
 const schema = z.object({
   path: z.string().describe("Path to the file to edit."),
@@ -43,7 +43,9 @@ export const editFileTool: Tool<typeof schema> = {
   schema,
   requiresApproval: true,
   async preview(args, ctx) {
-    const abs = resolvePath(ctx.cwd, args.path);
+    const target = resolveWritablePath(ctx.cwd, args.path);
+    if (!target.ok) return { kind: "none" };
+    const abs = target.abs;
     const oldText = existsSync(abs) ? readFileSync(abs, "utf8") : "";
     const { result } = applyEdit(
       oldText,
@@ -59,7 +61,14 @@ export const editFileTool: Tool<typeof schema> = {
     };
   },
   async run(args, ctx) {
-    const abs = resolvePath(ctx.cwd, args.path);
+    const target = resolveWritablePath(ctx.cwd, args.path);
+    if (!target.ok) {
+      return {
+        output: `Error editing ${args.path}: ${target.reason}`,
+        isError: true,
+      };
+    }
+    const abs = target.abs;
     if (!existsSync(abs)) {
       return { output: `Error: file does not exist: ${args.path}`, isError: true };
     }
@@ -74,6 +83,7 @@ export const editFileTool: Tool<typeof schema> = {
       if (error || result === undefined) {
         return { output: `Error editing ${args.path}: ${error}`, isError: true };
       }
+      ctx.checkpointFile?.(abs);
       writeFileSync(abs, result, "utf8");
       return {
         output: `Edited ${displayPath(ctx.cwd, abs)}.`,
