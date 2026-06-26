@@ -9,6 +9,7 @@ interface Props {
   onRefresh: () => void;
   onReview: () => void;
   onCommit: () => void;
+  onPullRequest: () => void;
   onClose: () => void;
 }
 
@@ -35,6 +36,7 @@ export function GitSidebar({
   onRefresh,
   onReview,
   onCommit,
+  onPullRequest,
   onClose,
 }: Props) {
   const files = status?.files ?? [];
@@ -62,6 +64,9 @@ export function GitSidebar({
         </button>
         <button type="button" onClick={onCommit} disabled={!canAct}>
           Commit
+        </button>
+        <button type="button" onClick={onPullRequest} disabled={busy}>
+          PR
         </button>
       </div>
 

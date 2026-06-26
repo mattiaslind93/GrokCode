@@ -662,6 +662,11 @@ export function App() {
     send("Inspect the current working tree changes, run appropriate checks, stage only the intended changes, and create a focused git commit with a clear message.");
   }, [busy, send]);
 
+  const createPullRequest = useCallback(() => {
+    if (busy) return;
+    send("Prepare these changes for GitHub: inspect the working tree, ensure a clean focused commit exists, push the current branch if needed, and create a pull request with gh when the repository is configured for it. Ask before any ambiguous destructive step.");
+  }, [busy, send]);
+
   useEffect(() => {
     if (gitOpen) void refreshGit();
   }, [activeProject?.id, gitOpen, refreshGit]);
@@ -941,6 +946,7 @@ export function App() {
           onRefresh={refreshGit}
           onReview={reviewChanges}
           onCommit={commitChanges}
+          onPullRequest={createPullRequest}
           onClose={() => setGitOpen(false)}
         />
       )}
