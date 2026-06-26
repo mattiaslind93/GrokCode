@@ -402,14 +402,14 @@ export class Agent {
     cb.onToolStart(call.id, call.name, parsed.data, preview);
 
     // Approval gate.
-    if (this.gate.needsApproval(tool)) {
+    if (this.gate.needsApproval(tool, preview)) {
       const decision = await cb.requestApproval(tool.name, preview);
       if (decision === "no") {
         const msg = "User declined this action.";
         cb.onToolResult(call.id, call.name, msg, true);
         return msg;
       }
-      if (decision === "always") this.gate.allowAlways(tool.name);
+      if (decision === "always") this.gate.allowAlways(tool, preview);
     }
 
     try {

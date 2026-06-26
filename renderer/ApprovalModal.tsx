@@ -9,6 +9,12 @@ interface Props {
 
 export function ApprovalModal({ pending, onDecision }: Props) {
   const { preview, name } = pending;
+  const alwaysLabel =
+    preview.kind === "command"
+      ? "Always allow this command (A)"
+      : preview.kind === "diff" && preview.path
+        ? "Always allow this file (A)"
+        : "Always allow (A)";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -46,7 +52,7 @@ export function ApprovalModal({ pending, onDecision }: Props) {
             Deny (Esc)
           </button>
           <button className="btn always" onClick={() => onDecision("always")}>
-            Always allow (A)
+            {alwaysLabel}
           </button>
           <button className="btn approve" onClick={() => onDecision("yes")}>
             Approve (⏎)

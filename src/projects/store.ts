@@ -11,6 +11,7 @@ import {
 import type { ChatMessage } from "../api/types.js";
 import type { Mode } from "../agent/modes.js";
 import type { PlanStep } from "../agent/plan.js";
+import { scrubChatMessage, scrubPlan, scrubSecrets } from "../security/secrets.js";
 
 const ROOT = join(homedir(), ".grokcode");
 const SESSIONS_DIR = join(ROOT, "sessions");
@@ -165,7 +166,13 @@ export function createSession(projectId: string, mode: Mode): Session {
 export function saveSession(session: Session): void {
   ensureDirs();
   session.updatedAt = Date.now();
-  writeFileSync(sessionPath(session.id), JSON.stringify(session, null, 2), "utf8");
+  const storedSession: Session = {
+    ...session,
+    title: scrubSecrets(session.title),
+    messages: session.messages.map(scrubChatMessage),
+    plan: scrubPlan(session.plan),
+  };
+  writeFileSync(sessionPath(session.id), JSON.stringify(storedSession, null, 2), "utf8");
 }
 
 export function deleteSession(id: string): void {

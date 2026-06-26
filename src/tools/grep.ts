@@ -3,6 +3,7 @@ import { globby } from "globby";
 import { z } from "zod";
 import type { Tool } from "./types.js";
 import { truncate } from "./util.js";
+import { scrubSecrets } from "../security/secrets.js";
 
 const schema = z.object({
   pattern: z.string().describe("Regular expression to search for in file contents."),
@@ -64,7 +65,7 @@ export const grepTool: Tool<typeof schema> = {
       }
     }
 
-    const body = results.join("\n") || "(no matches)";
+    const body = scrubSecrets(results.join("\n") || "(no matches)");
     const note = truncatedEarly ? `\n\n... [stopped at ${MAX_MATCHES} matches]` : "";
     return {
       output: truncate(body + note),

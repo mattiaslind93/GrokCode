@@ -5,6 +5,7 @@ import type { GrokClient } from "../api/client.js";
 import type { ChatMessage } from "../api/types.js";
 import type { Config } from "../config.js";
 import type { Project, Session } from "./store.js";
+import { scrubSecrets } from "../security/secrets.js";
 
 const ROOT = join(homedir(), ".grokcode");
 const MEMORY_DIR = join(ROOT, "project-memory");
@@ -169,7 +170,7 @@ function roleLabel(message: ChatMessage): string {
 }
 
 function sanitizeMemory(text: string): string {
-  const cleaned = text
+  const cleaned = scrubSecrets(text)
     .replace(/```(?:text|markdown)?/gi, "")
     .replace(/```/g, "")
     .split("\n")

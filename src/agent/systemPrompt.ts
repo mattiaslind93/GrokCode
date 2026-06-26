@@ -1,23 +1,66 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { platform } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { homedir, platform } from "node:os";
 import type { Mode } from "./modes.js";
 
 const CONTEXT_FILES = ["GROKCODE.md", "AGENTS.md", "CLAUDE.md"];
+const MAX_CONTEXT_FILES = 12;
+const MAX_CONTEXT_FILE_CHARS = 20_000;
 
-/** Read the first project context file that exists, if any. */
-function readProjectContext(cwd: string): string | null {
+function truncateContext(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= MAX_CONTEXT_FILE_CHARS) return trimmed;
+  return `${trimmed.slice(0, MAX_CONTEXT_FILE_CHARS).trim()}\n\n[truncated context file]`;
+}
+
+function readContextFile(path: string, label: string): string | null {
+  if (!existsSync(path)) return null;
+  try {
+    const body = truncateContext(readFileSync(path, "utf8"));
+    if (!body) return null;
+    return `# ${label}\nPath: ${path}\n\n${body}`;
+  } catch {
+    return null;
+  }
+}
+
+function ancestorDirs(cwd: string): string[] {
+  const home = resolve(homedir());
+  const dirs: string[] = [];
+  let cur = resolve(cwd);
+  for (;;) {
+    dirs.push(cur);
+    if (cur === home) break;
+    const parent = dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return dirs.reverse();
+}
+
+/** Read global and directory-walk project context files, broadest first. */
+function readProjectContexts(cwd: string): string[] {
+  const contexts: string[] = [];
+  const seen = new Set<string>();
+
+  const add = (path: string, label: string) => {
+    if (contexts.length >= MAX_CONTEXT_FILES || seen.has(path)) return;
+    seen.add(path);
+    const context = readContextFile(path, label);
+    if (context) contexts.push(context);
+  };
+
   for (const name of CONTEXT_FILES) {
-    const path = join(cwd, name);
-    if (existsSync(path)) {
-      try {
-        return `# Project context (${name})\n\n${readFileSync(path, "utf8").trim()}`;
-      } catch {
-        /* ignore */
-      }
+    add(join(homedir(), ".grokcode", name), `Global context (${name})`);
+  }
+
+  for (const dir of ancestorDirs(cwd)) {
+    for (const name of CONTEXT_FILES) {
+      add(join(dir, name), `Project context (${name})`);
     }
   }
-  return null;
+
+  return contexts;
 }
 
 const BUILD_PROMPT = `You are GrokCode, an autonomous coding agent running in a user's terminal, powered by xAI Grok. You help with software engineering tasks by reading, writing and editing files and running shell commands.
@@ -57,8 +100,8 @@ export function buildSystemPrompt(
     parts.push(
       `\nEnvironment:\n- OS: ${platform()}\n- Working directory: ${cwd}`,
     );
-    const ctx = readProjectContext(cwd);
-    if (ctx) parts.push(`\n${ctx}`);
+    const contexts = readProjectContexts(cwd);
+    if (contexts.length) parts.push(`\n${contexts.join("\n\n")}`);
   }
 
   if (projectMemory.trim()) {

@@ -1,7 +1,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { z } from "zod";
 import type { Tool } from "./types.js";
-import { displayPath, resolveInsideRoot, truncate } from "./util.js";
+import { displayPath, protectedPathReason, resolveInsideRoot, truncate } from "./util.js";
+import { scrubSecrets } from "../security/secrets.js";
 
 const schema = z.object({
   path: z.string().describe("Path to the file to read (relative to cwd or absolute)."),
@@ -28,6 +29,13 @@ export const readFileTool: Tool<typeof schema> = {
         isError: true,
       };
     }
+    const protectedReason = protectedPathReason(ctx.cwd, abs, "read");
+    if (protectedReason) {
+      return {
+        output: `Error: refusing to read protected path: ${protectedReason}`,
+        isError: true,
+      };
+    }
     try {
       const stat = statSync(abs);
       if (stat.size > 5_000_000) {
@@ -45,7 +53,7 @@ export const readFileTool: Tool<typeof schema> = {
         .map((line, i) => `${String(start + i + 1).padStart(5)}\t${line}`)
         .join("\n");
       return {
-        output: truncate(numbered || "(empty file)"),
+        output: truncate(scrubSecrets(numbered || "(empty file)")),
         summary: `Read ${displayPath(ctx.cwd, abs)} (${slice.length} lines)`,
       };
     } catch (err) {
