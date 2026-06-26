@@ -31,6 +31,19 @@ body {
 }
 
 .app { display: flex; height: 100vh; background: var(--bg); }
+.center-action {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--text);
+  color: #050505;
+  cursor: pointer;
+  padding: 8px 12px;
+  font: 700 13px var(--sans);
+}
+.center-action:hover {
+  filter: brightness(1.08);
+}
 
 /* ---------- Sidebar ---------- */
 .sidebar {

@@ -780,6 +780,7 @@ export function App() {
       try {
         const r = await window.grok.updateSettings(patch);
         setSettings(r.settings);
+        setBoot((prev) => (prev ? { ...prev, hasKey: r.settings.apiKeyConfigured } : prev));
         setBuildModel(r.settings.buildModel);
         setChatModel(r.settings.chatModel);
         setOutputStyle(r.settings.outputStyle);
@@ -858,9 +859,21 @@ export function App() {
         <div className="center-state">
           <h2>No API key</h2>
           <div>
-            Set <code>XAI_API_KEY</code> in your environment or <code>~/.grokcode/config.json</code> and reopen GrokCode.
+            Add your xAI API key to start using GrokCode.
           </div>
+          <button type="button" className="center-action" onClick={openSettings}>
+            Open Settings
+          </button>
         </div>
+        {settingsOpen && (
+          <SettingsModal
+            settings={settings}
+            saving={settingsSaving}
+            error={settingsError}
+            onClose={() => setSettingsOpen(false)}
+            onSave={saveSettings}
+          />
+        )}
       </div>
     );
   }
