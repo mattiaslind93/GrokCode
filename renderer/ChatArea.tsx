@@ -1070,58 +1070,10 @@ export function ChatArea({
         <div className="crumbs">
           <b>{projectName}</b> &nbsp;/&nbsp; {chatTitle}
         </div>
+
         <div className="spacer" />
-        <MemoryChip memory={projectMemory} status={memoryStatus} />
-        <ContextMeter context={context} compacting={compacting} busy={busy} onCompress={onCompress} />
-        <div className="cap-strip">
-          {webSearchEnabled && <span className="cap-pill web">Web</span>}
-          {isMultiAgent && <span className="cap-pill multi">Multi-agent</span>}
-        </div>
-        <label className="reasoning-control" title={reasoningTitle}>
-          <span>Reasoning</span>
-          <select
-            value={reasoning}
-            onChange={(e) => onSetReasoning(e.target.value as ReasoningEffort)}
-            disabled={busy || compacting || reasoningCapability === "none"}
-          >
-            {reasoningOptions.map((opt) => (
-              <option
-                key={opt.value}
-                value={opt.value}
-                disabled={
-                  (reasoningCapability === "fixed" && opt.value === "none") ||
-                  (reasoningCapability !== "multi-agent" && opt.value === "xhigh")
-                }
-              >
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="model-control" title="Select the model for the current mode. Plan mode uses the build model.">
-          <span>Model</span>
-          <select
-            value={modelValue}
-            onChange={(e) => changeModel(e.target.value)}
-            disabled={busy || compacting}
-          >
-            {modelOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-            <option value="__custom__">Custom…</option>
-          </select>
-        </label>
-        <label className="style-control" title="Adjust response style">
-          <span>Style</span>
-          <select value={outputStyle} onChange={(e) => onSetOutputStyle(e.target.value as OutputStyle)} disabled={busy || compacting}>
-            <option value="default">Default</option>
-            <option value="concise">Concise</option>
-            <option value="explanatory">Explain</option>
-            <option value="review">Review</option>
-          </select>
-        </label>
+
+        {/* Mode grouped prominently, like Claude Code */}
         <div className="mode-switch">
           <button className={mode === "build" ? "active" : ""} onClick={() => onSetMode("build")}>
             Build
@@ -1133,9 +1085,67 @@ export function ChatArea({
             Chat
           </button>
         </div>
-        <button type="button" className="topbar-action" onClick={onCopyTranscript} title="Copy transcript">
-          Copy
-        </button>
+
+        {/* Model / Reasoning / Style grouped together */}
+        <div className="controls-group">
+          <label className="model-control" title="Select the model for the current mode. Plan mode uses the build model.">
+            <span>Model</span>
+            <select
+              value={modelValue}
+              onChange={(e) => changeModel(e.target.value)}
+              disabled={busy || compacting}
+            >
+              {modelOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+              <option value="__custom__">Custom…</option>
+            </select>
+          </label>
+          <label className="reasoning-control" title={reasoningTitle}>
+            <span>Reasoning</span>
+            <select
+              value={reasoning}
+              onChange={(e) => onSetReasoning(e.target.value as ReasoningEffort)}
+              disabled={busy || compacting || reasoningCapability === "none"}
+            >
+              {reasoningOptions.map((opt) => (
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  disabled={
+                    (reasoningCapability === "fixed" && opt.value === "none") ||
+                    (reasoningCapability !== "multi-agent" && opt.value === "xhigh")
+                  }
+                >
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="style-control" title="Adjust response style">
+            <span>Style</span>
+            <select value={outputStyle} onChange={(e) => onSetOutputStyle(e.target.value as OutputStyle)} disabled={busy || compacting}>
+              <option value="default">Default</option>
+              <option value="concise">Concise</option>
+              <option value="explanatory">Explain</option>
+              <option value="review">Review</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="topbar-right">
+          <div className="cap-strip">
+            {webSearchEnabled && <span className="cap-pill web">Web</span>}
+            {isMultiAgent && <span className="cap-pill multi">Multi</span>}
+          </div>
+          <MemoryChip memory={projectMemory} status={memoryStatus} />
+          <ContextMeter context={context} compacting={compacting} busy={busy} onCompress={onCompress} />
+          <button type="button" className="topbar-action" onClick={onCopyTranscript} title="Copy transcript">
+            Copy
+          </button>
+        </div>
       </div>
 
       <div className="messages" ref={scrollRef}>
@@ -1271,7 +1281,7 @@ export function ChatArea({
           {attachError && <div className="attach-error">{attachError}</div>}
           <div className="composer-bar">
             <span className="hint">
-              {queuedCount > 0 ? `${queuedCount} queued · ` : ""}⏎ {busy ? "queue" : "send"} · ⇧⏎ newline · {mode} mode
+              {queuedCount > 0 ? `${queuedCount} queued · ` : ""}⏎ send · ⇧⏎ nl · {mode}
             </span>
             <button
               type="button"
